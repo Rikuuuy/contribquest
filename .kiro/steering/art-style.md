@@ -137,9 +137,9 @@ The world renderer (`src/render/world/`, Three.js) follows the billboard sample 
 
 | Camera | Projection | Position | Looks at | Notes |
 | --- | --- | --- | --- | --- |
-| Map follow | Perspective, FOV 40°, near 0.1, far 200 | aim + 0.8 × (−1.6, 7.2, 9.0) | aim = (hero x + 1.5, 0, z of row 3) | Sample framing: about 38° down, 10° yaw from the left. Translates only; its orientation never changes during play. Eases 400 ms (ease-out cubic) after each move |
-| Map follow, portrait (aspect < 1) | FOV 55° | aim + 0.85 × (−1.6, 7.2, 9.0) | same aim | Keeps the hero's column, the next two, and all 7 rows in view at 390 × 844 |
-| Map overview (rise, teaser) | FOV 40° (55° portrait) | centre + k × (−1.6, 7.2, 9.0) | centre of the map including the boss node | `k ≥ 1`, the smallest value that fits all columns and the boss node with 1 unit margin. Eases to the follow camera over 600 ms after the rise |
+| Map follow | Perspective, FOV 40°, near 0.1, far 200 | aim + 0.9 × (−1.3, 9.4, 6.2) | aim = (hero x + 1.5, 0, z of row 3.4) | About 55° down, 12° yaw from the left, steep enough that sprites do not hide the tiles; the aim sits 0.4 rows nearer than the middle so the map fills the frame. Translates only; its orientation never changes during play. Eases 400 ms (ease-out cubic) after each move |
+| Map follow, portrait (aspect < 1) | FOV 55° | aim + 0.95 × (−1.3, 9.4, 6.2) | same aim | Keeps the hero's column, the next two, and all 7 rows in view at 390 × 844 |
+| Map overview (rise, teaser) | FOV 40° (55° portrait) | centre + k × (−1.3, 9.4, 6.2) | centre of the map including the boss node | `k ≥ 1`, the smallest value that fits all columns and the boss node with 1 unit margin. Eases to the follow camera over 600 ms after the rise |
 | Battle | Perspective, FOV 40° | (−0.6, 2.3, 7.4) | (0.1, 1.45, 0) | Sample: near eye level, hero on the left, foe on the right. The stage is always 8:3, so it never changes with the screen width |
 
 Camera shake moves the camera position only, by `n / 100` units for a prototype shake of `n` px, decaying over the prototype's duration.

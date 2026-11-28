@@ -69,9 +69,15 @@ export type Aim = { x: number; y: number; z: number; span?: readonly [number, nu
 /** The middle row of the 7-row map, where both map cameras aim. */
 const MID_ROW = 3;
 
-/** Follow aim: 1.5 columns right of the hero's column, at the map's middle row (requirement 19.3). */
+/**
+ * The follow camera aims this far toward the camera (in rows) from the middle row, so the map sits higher in the
+ * frame: the nearest rows are no longer cut off at the bottom and less empty sky shows at the top.
+ */
+export const FOLLOW_ROW_SHIFT = 0.4;
+
+/** Follow aim: 1.5 columns right of the hero's column, a little nearer than the middle row (requirement 19.3). */
 export function followAim(pos: Pos, _map?: Pick<GameMap, 'rows'>): Aim {
-  const [x, z] = tileWorld(pos.col + 1.5, MID_ROW);
+  const [x, z] = tileWorld(pos.col + 1.5, MID_ROW + FOLLOW_ROW_SHIFT);
   return { x, y: 0, z };
 }
 
@@ -94,15 +100,15 @@ export function overviewAim(map: Pick<GameMap, 'cols' | 'rows' | 'bossNode'>): A
 export type CameraView = 'follow' | 'overview' | 'battle';
 export type CameraPose = { pos: Vec3; look: Vec3; fov: number; near: number; far: number };
 
-/** Map camera offset from its aim (sample framing: about 38° down, 10° yaw from the left). */
-export const MAP_OFFSET: Vec3 = [-1.6, 7.2, 9.0];
+/** Map camera offset from its aim: about 55° down and 12° yaw from the left, steep enough that sprites do not hide the tiles. */
+export const MAP_OFFSET: Vec3 = [-1.3, 9.4, 6.2];
 /** Battle camera position and look point (sample); the arena is built around the origin. */
 export const BATTLE_POS: Vec3 = [-0.6, 2.3, 7.4];
 export const BATTLE_LOOK: Vec3 = [0.1, 1.45, 0];
 /** The landscape follow camera sits at this fraction of `MAP_OFFSET`, close enough that a tile reads at a glance. */
-export const FOLLOW_PULL = 0.8;
+export const FOLLOW_PULL = 0.9;
 /** Portrait map cameras use this factor of `MAP_OFFSET` and widen the FOV to 55°. */
-export const PORTRAIT_PULL = 0.85;
+export const PORTRAIT_PULL = 0.95;
 const NEAR = 0.1;
 const FAR = 200;
 

@@ -79,8 +79,8 @@ describe('requirement 20.4: sprite pixel sizes', () => {
 });
 
 describe('requirements 19.3, 19.4: cameras', () => {
-  it('follow aim is 1.5 columns right of the hero at the middle row', () => {
-    expect(followAim({ col: 4, row: 6 })).toEqual({ x: 5.5, y: 0, z: 3 });
+  it('follow aim is 1.5 columns right of the hero, 0.4 rows nearer than the middle row', () => {
+    expect(followAim({ col: 4, row: 6 })).toEqual({ x: 5.5, y: 0, z: 3.4 });
   });
 
   it('map follow camera at 16:9 matches art-style.md', () => {
@@ -89,17 +89,17 @@ describe('requirements 19.3, 19.4: cameras', () => {
     expect(c.fov).toBe(40);
     expect(c.near).toBe(0.1);
     expect(c.far).toBe(200);
-    expect(c.look).toEqual([3.5, 0, 3]);
-    expect(c.pos[0]).toBeCloseTo(3.5 - 1.6 * 0.8, 10);
-    expect(c.pos[1]).toBeCloseTo(7.2 * 0.8, 10);
-    expect(c.pos[2]).toBeCloseTo(3 + 9 * 0.8, 10);
+    expect(c.look).toEqual([3.5, 0, 3.4]);
+    expect(c.pos[0]).toBeCloseTo(3.5 - 1.3 * 0.9, 10);
+    expect(c.pos[1]).toBeCloseTo(9.4 * 0.9, 10);
+    expect(c.pos[2]).toBeCloseTo(3.4 + 6.2 * 0.9, 10);
   });
 
-  it('portrait follow camera widens to 55° at 0.85× the offset', () => {
+  it('portrait follow camera widens to 55° at 0.95× the offset', () => {
     const c = cameraFor('follow', followAim({ col: 0, row: 0 }), 390 / 844);
     expect(c.fov).toBe(55);
-    expect(c.pos[1]).toBeCloseTo(7.2 * 0.85, 10);
-    expect(c.pos[2]).toBeCloseTo(3 + 9 * 0.85, 10);
+    expect(c.pos[1]).toBeCloseTo(9.4 * 0.95, 10);
+    expect(c.pos[2]).toBeCloseTo(3.4 + 6.2 * 0.95, 10);
   });
 
   it('battle camera at 8:3 matches the sample', () => {
