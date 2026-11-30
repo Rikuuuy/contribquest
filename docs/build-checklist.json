@@ -1753,7 +1753,7 @@
       "spec": "presentation",
       "task": "13.1",
       "title": "Implement `src/render/caps.ts` (`parseRendererParam`, `pickRenderer`, `probeWebGL2`) and `src/render/renderer.ts` (`Renderer` interface, `createRenderer` with the dynamic import, the swap to flat on import, creation, context-loss, or repeated frame failures, the one-time log line); write `tests/render/caps.test.ts`",
-      "status": "todo",
+      "status": "done",
       "verify": "npx vitest --run tests/render/caps.test.ts && npm run build"
     },
     {
