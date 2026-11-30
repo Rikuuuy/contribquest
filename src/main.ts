@@ -5,7 +5,7 @@ import { createAudio } from './audio/sfx';
 import { loadDemo } from './data/demo';
 import { parseLaunch } from './data/launch';
 import { loadingText, loadRun, type LoadDeps, type RunData } from './data/load';
-import { readClassWins, readRun, readTrophies, writeClassWins, writeRun, writeTrophies } from './data/runstore';
+import { clearRun, readClassWins, readRun, readTrophies, writeClassWins, writeRun, writeTrophies } from './data/runstore';
 import { cleanUsername, validateUsername } from './data/username';
 import { loadSettings, saveSettings } from './data/settings';
 import {
@@ -72,6 +72,12 @@ const timing: { offset: number; hits: HitLog; lastError: number | null } = {
 
 /** Writes the run save; set by the page once storage is known (progression requirement 10.1). */
 let saveRun: ((s: RunState) => void) | null = null;
+
+/** Drops the run from memory and stops its timers. */
+function dropRun(): void {
+  clearTimers();
+  state = null;
+}
 
 /** Starts driving a run (called by the screens once a run exists) and saves it. */
 export function setRun(s: RunState): void {
@@ -400,11 +406,19 @@ function mountNext(): void {
     onEnter: () => {
       if (state) enter(true);
     },
-    onBack: () => {
-      showStart();
-      startScreen.focus();
-    },
+    onBack: leaveRun,
   });
+
+  /**
+   * "New username" and "Different username" (requirement 11.2): removes the v2 save, drops the run, and shows the
+   * start screen (without the Continue button) with the username field focused.
+   */
+  function leaveRun(): void {
+    clearRun(storage);
+    dropRun();
+    showStart();
+    startScreen.focus();
+  }
 
   function startDemo(): void {
     begin({ set: loadDemo(() => Date.now()), heroSet: null });
@@ -524,11 +538,9 @@ function mountNext(): void {
   });
 
   bindPointer($('#btn-qte'));
+  // "Play this graph again" (requirement 11.1): a new run on the same sets from memory, saved, entered with the rise.
   $('#btn-again').addEventListener('click', () => enter(true, () => dispatch({ type: 'retry' })));
-  $('#btn-new').addEventListener('click', () => {
-    showStart();
-    startScreen.focus();
-  });
+  $('#btn-new').addEventListener('click', leaveRun);
   const launch = parseLaunch(location.search);
   showStart();
   if (launch.kind === 'demo') startDemo();

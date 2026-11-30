@@ -1228,7 +1228,7 @@
       "spec": "progression",
       "task": "10.2",
       "title": "\"Play this graph again\", \"New username\", and \"Different username\" buttons",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build && npx vitest --run tests/privacy.test.ts"
     },
     {
