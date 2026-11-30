@@ -1219,7 +1219,7 @@
       "spec": "progression",
       "task": "10.1",
       "title": "Save after every non-input action; restore on boot and show \"Continue \u2026\"; `runEnded` \u2192 trophies \u2192 `trophiesAwarded`; `blessingDue` \u2192 `offerBlessing` after the delay; `raceChosen` \u2192 save `heroRace`",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build && npx vitest --run tests/privacy.test.ts"
     },
     {

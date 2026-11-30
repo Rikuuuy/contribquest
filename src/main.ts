@@ -5,10 +5,11 @@ import { createAudio } from './audio/sfx';
 import { loadDemo } from './data/demo';
 import { parseLaunch } from './data/launch';
 import { loadingText, loadRun, type LoadDeps, type RunData } from './data/load';
-import { readRun } from './data/runstore';
+import { readClassWins, readRun, readTrophies, writeClassWins, writeRun, writeTrophies } from './data/runstore';
 import { cleanUsername, validateUsername } from './data/username';
 import { loadSettings, saveSettings } from './data/settings';
 import {
+  awardTrophies,
   combatKey,
   continueLabel,
   newRun,
@@ -17,7 +18,9 @@ import {
   restore,
   resultsView,
   serialize,
+  startTrophyLine,
   step,
+  trophyList,
   type Action,
   type InputEvent,
   type Mode,
@@ -67,11 +70,15 @@ const timing: { offset: number; hits: HitLog; lastError: number | null } = {
   lastError: null,
 };
 
-/** Starts driving a run (called by the screens once a run exists). */
+/** Writes the run save; set by the page once storage is known (progression requirement 10.1). */
+let saveRun: ((s: RunState) => void) | null = null;
+
+/** Starts driving a run (called by the screens once a run exists) and saves it. */
 export function setRun(s: RunState): void {
   state = s;
   testId = -1;
   lastPress = null;
+  saveRun?.(s);
   afterStep();
 }
 
@@ -94,6 +101,8 @@ export function dispatch(action: Action): void {
       timing.lastError = off;
     }
   }
+  // Every action except the timing inputs is saved: tiles, relic picks, fight ends, the run end (requirement 10.1).
+  if (action.type !== 'press' && action.type !== 'release' && action.type !== 'timeout') saveRun?.(state);
   afterStep();
 }
 
@@ -244,6 +253,7 @@ function mountNext(): void {
   const bgCanvas = document.getElementById('bg');
   const background = bgCanvas instanceof HTMLCanvasElement ? createBackground(bgCanvas) : null;
   const storage = globalThis.localStorage ?? null;
+  saveRun = (s) => writeRun(storage, serialize(s));
   const audio = createAudio(() => settings.mute);
   const soundBtn = document.getElementById('btn-sound');
   let screenId: ScreenId = 'start';
@@ -327,7 +337,7 @@ function mountNext(): void {
     startScreen.error(error, demoLink);
     const saved = restore(readRun(storage));
     startScreen.setContinue(saved ? continueLabel(serialize(saved)) : null);
-    startScreen.setTrophyLine('');
+    startScreen.setTrophyLine(startTrophyLine(readTrophies(storage)));
     showScreen('start');
     showRenderer();
   }
@@ -468,24 +478,32 @@ function mountNext(): void {
       saveSettings(storage, settings);
     }
     if (screenId === 'summary') return summary.render(s, runOptions());
+    // Trophies once, on the step that ends the run (requirements 9.2–9.4); the only clock read is today's date.
+    const end = s.events.find((e) => e.type === 'runEnded');
+    const award = end ? awardTrophies(s, readTrophies(storage), readClassWins(storage), new Date().toISOString().slice(0, 10)) : null;
+    if (award) {
+      writeTrophies(storage, award.have);
+      writeClassWins(storage, award.wins);
+    }
     // Sounds for the step's events, on their effect timing; the music follows the screen and fight.
-    for (const c of soundsFor(s.events, { test: s.combat?.test ?? null, press: lastPress }))
+    const ctx = { test: s.combat?.test ?? null, press: lastPress, newTrophies: award?.fresh.length ?? 0 };
+    for (const c of soundsFor(s.events, ctx))
       if (c.at > 0) setTimeout(() => audio.play(c.name, c.gain), c.at);
       else audio.play(c.name, c.gain);
     if (screenId === 'map') audio.setMode(musicModeFor('map', s));
     audio.setLowHp(s.status === 'exploring' && hudView(s).lowHp);
     if (s.status === 'won' || s.status === 'lost') {
       // End effects once, on the step that ends the run: white-out and confetti, or falling ash.
-      const end = s.events.find((e) => e.type === 'runEnded');
       if (end) {
         if (end.won) whiteOut(REDUCED);
         background?.celebrate(end.won, REDUCED);
       }
       combat.update(s);
       relic.update(s);
-      renderResults(resultsView(s), null);
+      renderResults(resultsView(s), trophyList(award?.have ?? readTrophies(storage), award?.fresh ?? s.newTrophies));
       showScreen('end');
       renderer.stop();
+      if (award) dispatch({ type: 'trophiesAwarded', ids: award.fresh });
       return;
     }
     screen.update(s, fresh, fresh && entryRise);
