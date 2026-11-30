@@ -1418,7 +1418,7 @@
       "spec": "presentation",
       "task": "3.1",
       "title": "Implement `tileTex`, `fogTex`, and `drawMap` (labels, tiles, rise, contents, visited border, unseen cover, alerts on legal monster tiles, hero hop and aura; v1.6: legal-tile highlights from `RouteView`, boss node with shard pips, best-day flame, no Gate or warded ring) in `src/render/map/`, for the flat renderer and the share card",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build"
     },
     {
