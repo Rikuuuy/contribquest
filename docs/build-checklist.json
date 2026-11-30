@@ -1572,7 +1572,7 @@
       "spec": "presentation",
       "task": "8.1",
       "title": "Implement `HERO_LINES`, `CLASS_LINES`, `linePool`, `pickLine`, `idleStep` in `src/render/personality.ts`; write `tests/render/personality.test.ts`",
-      "status": "todo",
+      "status": "done",
       "verify": "npx vitest --run tests/render/personality.test.ts"
     },
     {
