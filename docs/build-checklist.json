@@ -1183,7 +1183,7 @@
       "spec": "progression",
       "task": "8.2",
       "title": "Implement `TROPHIES`, `trophyFacts`, `awardTrophies`, `trophyList`, `startTrophyLine` in `src/engine/trophies.ts`; handle `trophiesAwarded` in `step` (v1.6: Speedrun uses `defeated \u2264 TROPHY_SPEED_FIGHTS`, requirement 9.3; `TrophyFacts` includes `defeated`)",
-      "status": "todo",
+      "status": "done",
       "verify": "npx vitest --run tests/engine/trophies.test.ts"
     },
     {

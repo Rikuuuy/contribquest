@@ -55,6 +55,10 @@ export function step(state: RunState, action: Action): RunState {
       break;
     case 'retry':
       return retry(s);
+    case 'trophiesAwarded':
+      // The ids main.ts awarded on `runEnded`, kept for the results screen (requirement 9.4).
+      if (s.status === 'won' || s.status === 'lost') s.newTrophies = [...action.ids];
+      break;
   }
   return s;
 }
