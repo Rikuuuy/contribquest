@@ -1645,7 +1645,7 @@
       "spec": "presentation",
       "task": "10.4",
       "title": "Module check: render and audio decide no outcome and import no storage directly",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run typecheck && npx vitest --run tests/render tests/audio && ! grep -rnE \"localStorage|from ['\\\"]\\.\\./\\.\\./data/(fetch|cache)\" src/render src/audio"
     },
     {
