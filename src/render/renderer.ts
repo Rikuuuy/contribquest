@@ -24,6 +24,8 @@ export interface Renderer {
   /** Brightens the highlight on `pos` (pointer hover or pad focus); null clears (requirement 23.1). */
   hover(pos: Pos | null): void;
   setReduced(on: boolean): void;
+  /** The hero's speech bubble on the map (requirement 9.2); optional until the personality task draws it. */
+  say?(state: RunState, text: string): void;
   /** No frames until the next `show*`. */
   stop(): void;
   dispose(): void;

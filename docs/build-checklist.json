@@ -1482,7 +1482,7 @@
       "spec": "presentation",
       "task": "5.3",
       "title": "Map entry: `enterMap`, rise, blessing delay, race line after 1900 ms",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build"
     },
     {

@@ -19,10 +19,15 @@ export type MapScreenDeps = {
 };
 
 export type MapScreen = {
-  /** Attaches the renderer (it may arrive after the first state); null detaches it. */
-  setRenderer(r: Renderer | null): void;
-  /** Draws a state and plays its events; `fresh` marks the first state of a new run (rise, no HUD bump). */
-  update(state: RunState, fresh?: boolean): void;
+  /** Attaches the renderer (it may arrive after the first state); null detaches it. `rise` false skips the rise. */
+  setRenderer(r: Renderer | null, rise?: boolean): void;
+  /**
+   * Draws a state and plays its events; `fresh` marks the first state shown on entering the map (no HUD bump), and
+   * `rise` plays the rise with it (default `fresh`; false for a continued run, requirement 1.6).
+   */
+  update(state: RunState, fresh?: boolean, rise?: boolean): void;
+  /** The hero says a line on the map, through the renderer's bubble when it has one. */
+  say(text: string): void;
   /** The current route view, for the keyboard. */
   view(): RouteView | null;
   /** The move for a branch key or pad button, or null when that branch has no legal move. */
@@ -108,7 +113,7 @@ export function createMapScreen(deps: MapScreenDeps, root: ParentNode = document
   const exploring = () => !!state && state.status === 'exploring' && !state.combat && !state.relicOffer;
   const targetAt = (pos: Pos | null) => (pos && view ? view.targets.find((t) => samePos(t.to, pos)) ?? null : null);
 
-  function draw(fresh: boolean): void {
+  function draw(rise: boolean): void {
     if (!state || !view) return;
     if (state.status === 'combat') {
       hideTip();
@@ -120,7 +125,7 @@ export function createMapScreen(deps: MapScreenDeps, root: ParentNode = document
     }
     if (!renderer) return;
     mountIn(host);
-    renderer.showMap(state, view, { rise: fresh || pendingRise });
+    renderer.showMap(state, view, { rise: rise || pendingRise });
     pendingRise = false;
     shownMap = true;
   }
@@ -174,17 +179,17 @@ export function createMapScreen(deps: MapScreenDeps, root: ParentNode = document
   pad.addEventListener('pointerleave', () => renderer?.hover(null));
 
   const screen: MapScreen = {
-    setRenderer(r: Renderer | null): void {
+    setRenderer(r: Renderer | null, rise = true): void {
       renderer = r;
       shownMap = false;
       mounted = null;
       if (!r) return;
       r.mount(host);
       mounted = host;
-      pendingRise = true;
+      pendingRise = rise;
       draw(false);
     },
-    update(s: RunState, fresh = false): void {
+    update(s: RunState, fresh = false, rise = fresh): void {
       state = s;
       view = routeView(s);
       if (fresh) {
@@ -200,10 +205,13 @@ export function createMapScreen(deps: MapScreenDeps, root: ParentNode = document
       const events: readonly GameEvent[] = s.events;
       // Effects start once the scene is synced to the new state: the hop from `moved`, the map effects (also on the
       // step that closes a fight, when the map is shown again), and fight events on the arena.
-      draw(fresh);
+      draw(rise);
       if (renderer && !fresh && events.length) renderer.onEvents(s, events);
     },
     view: () => view,
+    say(text: string): void {
+      if (state && renderer?.say) renderer.say(state, text);
+    },
     moveFor(branch: Branch): Action | null {
       if (!view || !exploring()) return null;
       const to = targetFor(view, branch);

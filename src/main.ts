@@ -12,6 +12,7 @@ import {
   combatKey,
   continueLabel,
   newRun,
+  RACE_INFO,
   nextDeadline,
   restore,
   serialize,
@@ -29,7 +30,7 @@ import { hudView } from './render/hud';
 import { isArrowKey, isMuteKey, relicKey, routeKey } from './render/input';
 import { routeView, targetFor } from './render/map/route-view';
 import { onReducedChange, REDUCED } from './render/motion';
-import { Pacer, resolvedKind } from './render/pacing';
+import { PACING, Pacer, resolvedKind } from './render/pacing';
 import { parseRendererParam, pickRenderer, probeWebGL2 } from './render/caps';
 import { createFlatRenderer } from './render/flat';
 import { createRenderer, type Renderer, type WorldModule } from './render/renderer';
@@ -214,8 +215,6 @@ export function loadWorld(): Promise<WorldModule> {
 
 // ---------- The /next/ page (presentation spec, v1.6) ----------
 
-const BLESSING_DELAY_MS = 600;
-
 /**
  * Wires the /next/ page: a run starts from a live username (through `loadRun`), "Play the demo", or the launch URL
  * (`?demo`, `?u=`), and the map screen and the combat panel
@@ -235,7 +234,10 @@ function mountNext(): void {
     hits: () => timing.hits,
   });
   let fresh = false;
+  /** Whether the current map entry plays the rise (requirement 1.6). */
+  let entryRise = false;
   let blessing: ReturnType<typeof setTimeout> | null = null;
+  let raceLine: ReturnType<typeof setTimeout> | null = null;
   const teaser = document.getElementById('teaser');
   const bgCanvas = document.getElementById('bg');
   const background = bgCanvas instanceof HTMLCanvasElement ? createBackground(bgCanvas) : null;
@@ -384,7 +386,7 @@ function mountNext(): void {
       refreshCalib('Calibrated. Your presses are now measured against your own timing.');
     },
     onEnter: () => {
-      if (state) enter(state);
+      if (state) enter(true);
     },
     onBack: () => {
       showStart();
@@ -429,18 +431,33 @@ function mountNext(): void {
     onContinue: () => {
       const s = restore(readRun(storage));
       if (!s) return showStart();
-      enter(s);
+      // A finished run opens its results; any other continues on the map without the rise (FR-SAV-1).
+      if (s.status === 'won' || s.status === 'lost') setRun(s);
+      else enter(false, () => setRun(s));
     },
   });
 
-  function enter(run: RunState): void {
+  /**
+   * Map entry (requirements 1.6, 9.3): shows the map, runs `prep` (which may start or reset the run), dispatches
+   * `enterMap`, plays the rise unless reduced motion is on or `animate` is false (a continued run), focuses the map,
+   * and after the rise has the hero say the race's first line if the run is still exploring.
+   */
+  function enter(animate: boolean, prep?: () => void): void {
+    if (raceLine !== null) clearTimeout(raceLine);
+    raceLine = null;
     showScreen('map');
     fresh = true;
-    screen.setRenderer(renderer);
-    if (!REDUCED) audio.play('rise');
-    if (run !== state) setRun(run);
+    entryRise = animate && !REDUCED;
+    screen.setRenderer(renderer, entryRise);
+    if (entryRise) audio.play('rise');
+    prep?.();
     dispatch({ type: 'enterMap' });
     $('#map-host').focus({ preventScroll: true });
+    if (animate)
+      raceLine = setTimeout(() => {
+        raceLine = null;
+        if (state?.status === 'exploring' && screenId === 'map') screen.say(RACE_INFO[state.hero.race].lines[0]);
+      }, PACING.raceLine);
   }
 
   onState((s) => {
@@ -468,28 +485,24 @@ function mountNext(): void {
       renderer.stop();
       return;
     }
-    screen.update(s, fresh);
+    screen.update(s, fresh, fresh && entryRise);
     fresh = false;
     combat.update(s, timing.lastError);
     renderRelicPanel(document, s, (i) => dispatch({ type: 'pickRelic', i }));
     if (s.events.some((e) => e.type === 'blessingDue')) {
       if (blessing !== null) clearTimeout(blessing);
-      blessing = setTimeout(() => {
-        blessing = null;
-        dispatch({ type: 'offerBlessing' });
-      }, BLESSING_DELAY_MS);
+      blessing = setTimeout(
+        () => {
+          blessing = null;
+          if (screenId === 'map') dispatch({ type: 'offerBlessing' });
+        },
+        entryRise ? PACING.blessingRise : PACING.blessingNoRise,
+      );
     }
   });
 
   bindPointer($('#btn-qte'));
-  $('#btn-again').addEventListener('click', () => {
-    showScreen('map');
-    fresh = true;
-    screen.setRenderer(renderer);
-    if (!REDUCED) audio.play('rise');
-    dispatch({ type: 'retry' });
-    dispatch({ type: 'enterMap' });
-  });
+  $('#btn-again').addEventListener('click', () => enter(true, () => dispatch({ type: 'retry' })));
   $('#btn-new').addEventListener('click', () => {
     showStart();
     startScreen.focus();
