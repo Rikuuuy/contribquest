@@ -1464,7 +1464,7 @@
       "spec": "presentation",
       "task": "5.1",
       "title": "Start screen: teaser loop, error line with the demo link, Continue, trophy line, privacy line; loading screen; `show()` with music modes",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build"
     },
     {

@@ -3,8 +3,24 @@
 import { musicModeFor, soundsFor, type ScreenId } from './audio/events';
 import { createAudio } from './audio/sfx';
 import { loadDemo } from './data/demo';
+import { parseLaunch } from './data/launch';
+import { loadingText, loadRun, type LoadDeps, type RunData } from './data/load';
+import { readRun } from './data/runstore';
+import { cleanUsername, validateUsername } from './data/username';
 import { loadSettings, saveSettings } from './data/settings';
-import { combatKey, newRun, nextDeadline, step, type Action, type InputEvent, type Mode, type RunState } from './engine';
+import {
+  combatKey,
+  continueLabel,
+  newRun,
+  nextDeadline,
+  restore,
+  serialize,
+  step,
+  type Action,
+  type InputEvent,
+  type Mode,
+  type RunState,
+} from './engine';
 import { createBackground } from './render/background';
 import { $, show } from './render/dom';
 import { whiteOut } from './render/fx';
@@ -20,6 +36,7 @@ import { createRenderer, type Renderer, type WorldModule } from './render/render
 import { createCombatScreen } from './render/screens/combat';
 import { renderEndPanel, renderRelicPanel } from './render/screens/debug-panels';
 import { createMapScreen } from './render/screens/map';
+import { createStartScreen } from './render/screens/start';
 
 let state: RunState | null = null;
 /** `performance.now()` when the current test (by `testId`) was first rendered. */
@@ -197,7 +214,8 @@ export function loadWorld(): Promise<WorldModule> {
 const BLESSING_DELAY_MS = 600;
 
 /**
- * Wires the /next/ page: the demo starts from "Play the demo" or `?demo`, the map screen and the combat panel
+ * Wires the /next/ page: a run starts from a live username (through `loadRun`), "Play the demo", or the launch URL
+ * (`?demo`, `?u=`), and the map screen and the combat panel
  * draw every state, and the plain relic and end panels stand in until their screens exist. The flat renderer draws
  * at once; the world renderer loads in the background and replaces it unless `?renderer=flat` or no WebGL 2
  * (requirement 24.1). A failing world renderer swaps back to flat with the same state (requirement 24.2).
@@ -294,19 +312,70 @@ function mountNext(): void {
       onNotice: (line) => screen.notice(line),
     }).then((r) => (r.kind === 'world' ? useRenderer(r) : r.dispose()));
 
-  function start(): void {
-    const r = newRun(loadDemo(() => Date.now()), null, settings);
-    if (!r.ok) {
-      const err = $('#start-error');
-      err.textContent = r.error.message;
-      err.hidden = false;
-      return;
+  /** Shows the start screen with the trophy line and, when a valid save exists, the Continue button (15.2). */
+  function showStart(error: string | null = null, demoLink = true): void {
+    startScreen.error(error, demoLink);
+    const saved = restore(readRun(storage));
+    startScreen.setContinue(saved ? continueLabel(serialize(saved)) : null);
+    startScreen.setTrophyLine('');
+    showScreen('start');
+    showRenderer();
+  }
+
+  /** Builds the run for loaded data; a map that fails validation returns to the start screen (requirement 1.4). */
+  function begin(data: RunData): void {
+    const r = newRun(data.set, data.heroSet, settings);
+    if (!r.ok) return showStart(r.error.message);
+    enter(r.value);
+  }
+
+  function startDemo(): void {
+    begin({ set: loadDemo(() => Date.now()), heroSet: null });
+  }
+
+  const loadDeps: LoadDeps = { fetch: (...a) => globalThis.fetch(...a), storage, now: () => Date.now() };
+  /** Bumped by every load, so a load the player has left behind is dropped when it finishes. */
+  let loadId = 0;
+
+  /**
+   * Live usernames (requirements 1.3, 1.4): invalid names stay on the start screen with their error; otherwise the
+   * loading screen shows `loadingText` until `loadRun` resolves, and a failure returns with the error and demo link.
+   */
+  async function startLive(rawName: string, rawFriend: string): Promise<void> {
+    const name = validateUsername(rawName, 'self');
+    if (!name.ok) return startScreen.error(name.error.message, false);
+    const friendRaw = cleanUsername(rawFriend);
+    if (friendRaw) {
+      const f = validateUsername(friendRaw, 'friend');
+      if (!f.ok) return startScreen.error(f.error.message, false);
     }
+    const friend = friendRaw && friendRaw.toLowerCase() !== name.value.toLowerCase() ? friendRaw : null;
+    const id = ++loadId;
+    startScreen.error(null);
+    startScreen.setLoading(loadingText(name.value, friend));
+    showScreen('loading');
+    const r = await loadRun(name.value, friend, loadDeps);
+    if (id !== loadId || screenId !== 'loading') return;
+    if (!r.ok) return showStart(r.error.message);
+    begin(r.value);
+  }
+
+  const startScreen = createStartScreen({
+    onSubmit: (u, f) => void startLive(u, f),
+    onDemo: startDemo,
+    onContinue: () => {
+      const s = restore(readRun(storage));
+      if (!s) return showStart();
+      enter(s);
+    },
+  });
+
+  function enter(run: RunState): void {
     showScreen('map');
     fresh = true;
     screen.setRenderer(renderer);
     if (!REDUCED) audio.play('rise');
-    setRun(r.value);
+    setRun(run);
     dispatch({ type: 'enterMap' });
     $('#map-host').focus({ preventScroll: true });
   }
@@ -344,14 +413,6 @@ function mountNext(): void {
     }
   });
 
-  $('#btn-demo').addEventListener('click', start);
-  $('#form').addEventListener('submit', (e) => {
-    // Live graphs need the start and summary screens (presentation tasks 5.x); the demo is playable now.
-    e.preventDefault();
-    const err = $('#start-error');
-    err.textContent = 'Live graphs arrive with the next build. Play the demo for now.';
-    err.hidden = false;
-  });
   bindPointer($('#btn-qte'));
   $('#btn-again').addEventListener('click', () => {
     showScreen('map');
@@ -362,10 +423,16 @@ function mountNext(): void {
     dispatch({ type: 'enterMap' });
   });
   $('#btn-new').addEventListener('click', () => {
-    showScreen('start');
-    showRenderer();
+    showStart();
+    startScreen.focus();
   });
-  if (new URLSearchParams(location.search).has('demo')) start();
+  const launch = parseLaunch(location.search);
+  showStart();
+  if (launch.kind === 'demo') startDemo();
+  else if (launch.kind === 'user') {
+    startScreen.fill(launch.username, launch.friend);
+    void startLive(launch.username, launch.friend ?? '');
+  } else if (launch.kind === 'challenge') startScreen.fill('', launch.friend);
 }
 
 if (document.getElementById('map-host')) mountNext();
