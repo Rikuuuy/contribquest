@@ -15,6 +15,7 @@ import {
   RACE_INFO,
   nextDeadline,
   restore,
+  resultsView,
   serialize,
   step,
   type Action,
@@ -35,8 +36,9 @@ import { parseRendererParam, pickRenderer, probeWebGL2 } from './render/caps';
 import { createFlatRenderer } from './render/flat';
 import { createRenderer, type Renderer, type WorldModule } from './render/renderer';
 import { createCombatScreen } from './render/screens/combat';
-import { renderEndPanel, renderRelicPanel } from './render/screens/debug-panels';
 import { createMapScreen } from './render/screens/map';
+import { createRelicOverlay } from './render/screens/relic';
+import { renderResults } from './render/screens/results';
 import { createStartScreen } from './render/screens/start';
 import { createSummaryScreen } from './render/screens/summary';
 
@@ -217,8 +219,7 @@ export function loadWorld(): Promise<WorldModule> {
 
 /**
  * Wires the /next/ page: a run starts from a live username (through `loadRun`), "Play the demo", or the launch URL
- * (`?demo`, `?u=`), and the map screen and the combat panel
- * draw every state, and the plain relic and end panels stand in until their screens exist. The flat renderer draws
+ * (`?demo`, `?u=`); the map screen, the combat panel, the relic overlay, and the results screen draw every state. The flat renderer draws
  * at once; the world renderer loads in the background and replaces it unless `?renderer=flat` or no WebGL 2
  * (requirement 24.1). A failing world renderer swaps back to flat with the same state (requirement 24.2).
  */
@@ -233,6 +234,7 @@ function mountNext(): void {
     offset: () => timing.offset,
     hits: () => timing.hits,
   });
+  const relic = createRelicOverlay((i) => dispatch({ type: 'pickRelic', i }));
   let fresh = false;
   /** Whether the current map entry plays the rise (requirement 1.6). */
   let entryRise = false;
@@ -480,7 +482,8 @@ function mountNext(): void {
         background?.celebrate(end.won, REDUCED);
       }
       combat.update(s);
-      renderEndPanel(document, s);
+      relic.update(s);
+      renderResults(resultsView(s), null);
       showScreen('end');
       renderer.stop();
       return;
@@ -488,7 +491,8 @@ function mountNext(): void {
     screen.update(s, fresh, fresh && entryRise);
     fresh = false;
     combat.update(s, timing.lastError);
-    renderRelicPanel(document, s, (i) => dispatch({ type: 'pickRelic', i }));
+    relic.update(s);
+    if (s.events.some((e) => e.type === 'relicPicked')) $('#map-host').focus({ preventScroll: true });
     if (s.events.some((e) => e.type === 'blessingDue')) {
       if (blessing !== null) clearTimeout(blessing);
       blessing = setTimeout(

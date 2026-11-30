@@ -1491,7 +1491,7 @@
       "spec": "presentation",
       "task": "5.4",
       "title": "Relic overlay (cards with icons, 380 ms delay, first card focused, keys 1\u20133) and the results screen from `resultsView` and `trophyList`",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build"
     },
     {
