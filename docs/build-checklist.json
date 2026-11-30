@@ -1626,7 +1626,7 @@
       "spec": "presentation",
       "task": "10.2",
       "title": "With the Playwright power against `npm run preview`: play `?demo` to victory and to game over by keyboard only, at 1280 px and 360 px, check every screen, no console errors, no audio file requests, `/prototype/` loads; save the script as `tests/e2e/smoke.md`",
-      "status": "todo",
+      "status": "done",
       "verify": "`npm run build` then the Playwright power run described in `tests/e2e/smoke.md`"
     },
     {
