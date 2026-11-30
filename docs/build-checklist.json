@@ -1617,7 +1617,7 @@
       "spec": "presentation",
       "task": "10.1",
       "title": "Write `tests/perf/mapgen.perf.test.ts` (dense fixture, median of 20 runs under 50 ms)",
-      "status": "todo",
+      "status": "done",
       "verify": "npx vitest --run tests/perf/mapgen.perf.test.ts"
     },
     {
