@@ -1789,7 +1789,7 @@
       "spec": "presentation",
       "task": "14.3",
       "title": "Module check for the renderer: `three` is the second and last runtime dependency and is imported only under `src/render/world/`",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run typecheck && npx vitest --run tests/render tests/audio && node -e \"const d=Object.keys(require('./package.json').dependencies).sort().join();process.exit(d==='three,zod'?0:1)\" && ! grep -rlE \"from ['\\\"]three['\\\"/]\" src | grep -v '^src/render/world/'"
     },
     {
