@@ -14,7 +14,9 @@ import { isArrowKey, isMuteKey, relicKey, routeKey } from './render/input';
 import { routeView, targetFor } from './render/map/route-view';
 import { onReducedChange, REDUCED } from './render/motion';
 import { Pacer, resolvedKind } from './render/pacing';
-import type { Renderer } from './render/renderer';
+import { parseRendererParam, pickRenderer, probeWebGL2 } from './render/caps';
+import { createFlatRenderer } from './render/flat';
+import { createRenderer, type Renderer, type WorldModule } from './render/renderer';
 import { createCombatScreen } from './render/screens/combat';
 import { renderEndPanel, renderRelicPanel } from './render/screens/debug-panels';
 import { createMapScreen } from './render/screens/map';
@@ -186,7 +188,7 @@ document.addEventListener('keydown', onKeyDown);
 document.addEventListener('keyup', onKeyUp);
 
 /** Loads the world renderer chunk (and `three`) on demand; the start screen never waits for it (requirement 25.7). */
-export function loadWorld(): Promise<typeof import('./render/world/index')> {
+export function loadWorld(): Promise<WorldModule> {
   return import('./render/world/index');
 }
 
@@ -196,8 +198,9 @@ const BLESSING_DELAY_MS = 600;
 
 /**
  * Wires the /next/ page: the demo starts from "Play the demo" or `?demo`, the map screen and the combat panel
- * draw every state, and the plain relic and end panels stand in until their screens exist. The world renderer loads in the
- * background; the map is playable with the HUD and the pad before it arrives.
+ * draw every state, and the plain relic and end panels stand in until their screens exist. The flat renderer draws
+ * at once; the world renderer loads in the background and replaces it unless `?renderer=flat` or no WebGL 2
+ * (requirement 24.1). A failing world renderer swaps back to flat with the same state (requirement 24.2).
  */
 function mountNext(): void {
   const settings = loadSettings(globalThis.localStorage ?? null);
@@ -208,7 +211,6 @@ function mountNext(): void {
     offset: () => timing.offset,
     hits: () => timing.hits,
   });
-  let renderer: Renderer | null = null;
   let fresh = false;
   let blessing: ReturnType<typeof setTimeout> | null = null;
   const teaser = document.getElementById('teaser');
@@ -256,30 +258,41 @@ function mountNext(): void {
   audio.setMode('menu');
   const demoMap = newRun(loadDemo(() => Date.now()), null, settings);
 
-  loadWorld()
-    .then((w) => {
-      const coarse = globalThis.matchMedia?.('(pointer: coarse)').matches ?? false;
-      try {
-        renderer = w.createWorldRenderer(teaser ?? $('#map-host'), {
-          coarse,
-          reduced: REDUCED,
-          onFail: () => {
-            renderer = null;
-            screen.setRenderer(null);
-          },
-        });
-      } catch (e) {
-        console.warn('3D view unavailable:', e instanceof Error ? e.message : e);
-        return;
-      }
-      onReducedChange((on) => renderer?.setReduced(on));
-      if (state && !$('#screen-map').hidden) screen.setRenderer(renderer);
-      else if (teaser && demoMap.ok) {
-        renderer.mount(teaser);
-        renderer.showTeaser(demoMap.value.map);
-      }
-    })
-    .catch((e: unknown) => console.warn('3D view unavailable:', e instanceof Error ? e.message : e));
+  const makeFlat = (host: HTMLElement): Renderer => createFlatRenderer(host, { testStart: () => testStart, reduced: REDUCED });
+  let renderer: Renderer = makeFlat(teaser ?? $('#map-host'));
+
+  /** Shows the current renderer on the visible screen: the map or fight, or the start screen's teaser. */
+  function showRenderer(): void {
+    if (state && !$('#screen-map').hidden) screen.setRenderer(renderer);
+    else if (teaser && demoMap.ok && !$('#screen-start').hidden) {
+      renderer.mount(teaser);
+      renderer.showTeaser(demoMap.value.map);
+    }
+  }
+
+  /** Replaces the renderer; the run state is untouched and the new one is shown with it. */
+  function useRenderer(r: Renderer, disposeOld = true): void {
+    if (r === renderer) return;
+    if (disposeOld) renderer.dispose();
+    renderer = r;
+    r.setReduced(REDUCED);
+    showRenderer();
+  }
+
+  onReducedChange((on) => renderer.setReduced(on));
+  showRenderer();
+  const kind = pickRenderer({ param: parseRendererParam(location.search), webgl2: probeWebGL2() });
+  if (kind === 'world')
+    void createRenderer('world', {
+      host: teaser ?? $('#map-host'),
+      createFlat: makeFlat,
+      coarse: globalThis.matchMedia?.('(pointer: coarse)').matches ?? false,
+      reduced: REDUCED,
+      loadWorld,
+      // The failed world renderer is already disposed by createRenderer.
+      onSwap: (flat) => useRenderer(flat, false),
+      onNotice: (line) => screen.notice(line),
+    }).then((r) => (r.kind === 'world' ? useRenderer(r) : r.dispose()));
 
   function start(): void {
     const r = newRun(loadDemo(() => Date.now()), null, settings);
@@ -291,7 +304,7 @@ function mountNext(): void {
     }
     showScreen('map');
     fresh = true;
-    if (renderer) screen.setRenderer(renderer);
+    screen.setRenderer(renderer);
     if (!REDUCED) audio.play('rise');
     setRun(r.value);
     dispatch({ type: 'enterMap' });
@@ -315,7 +328,7 @@ function mountNext(): void {
       combat.update(s);
       renderEndPanel(document, s);
       showScreen('end');
-      renderer?.stop();
+      renderer.stop();
       return;
     }
     screen.update(s, fresh);
@@ -343,17 +356,14 @@ function mountNext(): void {
   $('#btn-again').addEventListener('click', () => {
     showScreen('map');
     fresh = true;
-    if (renderer) screen.setRenderer(renderer);
+    screen.setRenderer(renderer);
     if (!REDUCED) audio.play('rise');
     dispatch({ type: 'retry' });
     dispatch({ type: 'enterMap' });
   });
   $('#btn-new').addEventListener('click', () => {
     showScreen('start');
-    if (renderer && teaser && demoMap.ok) {
-      renderer.mount(teaser);
-      renderer.showTeaser(demoMap.value.map);
-    }
+    showRenderer();
   });
   if (new URLSearchParams(location.search).has('demo')) start();
 }

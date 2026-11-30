@@ -27,6 +27,8 @@ export type MapScreen = {
   view(): RouteView | null;
   /** The move for a branch key or pad button, or null when that branch has no legal move. */
   moveFor(branch: Branch): Action | null;
+  /** A line shown after the log lines for the rest of the run (the renderer fallback, requirement 24.2). */
+  notice(line: string): void;
 };
 
 const samePos = (a: Pos | null | undefined, b: Pos | null | undefined): boolean =>
@@ -77,6 +79,9 @@ export function createMapScreen(deps: MapScreenDeps, root: ParentNode = document
   let shownMap = false;
   let pendingRise = false;
   let mounted: HTMLElement | null = null;
+  /** The fallback notice; kept until a new run starts after it was shown. */
+  let note: string | null = null;
+  let noteSeen = false;
 
   /** Moves the renderer's canvas into `el` unless it is already there. */
   function mountIn(el: HTMLElement): void {
@@ -182,10 +187,14 @@ export function createMapScreen(deps: MapScreenDeps, root: ParentNode = document
     update(s: RunState, fresh = false): void {
       state = s;
       view = routeView(s);
-      if (fresh) resetHud();
+      if (fresh) {
+        resetHud();
+        if (noteSeen) note = null;
+      }
       const hv = hudView(s);
       renderHud(hud, hv, REDUCED);
-      renderLog(log, s.log);
+      renderLog(log, note ? [...s.log.slice(-3), note] : s.log);
+      if (note) noteSeen = true;
       if (danger) renderDanger(danger, hv.lowHp, REDUCED);
       renderPad(pad, view);
       const events: readonly GameEvent[] = s.events;
@@ -199,6 +208,11 @@ export function createMapScreen(deps: MapScreenDeps, root: ParentNode = document
       if (!view || !exploring()) return null;
       const to = targetFor(view, branch);
       return to ? { type: 'move', to: { ...to } } : null;
+    },
+    notice(line: string): void {
+      note = line;
+      noteSeen = !!state;
+      if (state) renderLog(log, [...state.log.slice(-3), line]);
     },
   };
   return screen;

@@ -1762,7 +1762,7 @@
       "spec": "presentation",
       "task": "13.2",
       "title": "Implement the flat renderer: wrap `drawMap` (task 3.1) and the reduced stage in `src/render/stage.ts` (gradient sky, moon, path, ground band in the GitHub green, sprites at the stage scales, lunge and recoil, flashes, floating text) behind the `Renderer` interface in `src/render/flat.ts`",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build && ! grep -rnE \"from ['\\\"]three\" src/render/flat.ts src/render/stage.ts src/render/map"
     },
     {
