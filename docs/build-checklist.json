@@ -1590,7 +1590,7 @@
       "spec": "presentation",
       "task": "8.3",
       "title": "Map bubble (2.4 s, fades, clamped), idle fidgets and \"z\", idle reset on any input",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build"
     },
     {

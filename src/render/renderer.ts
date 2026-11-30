@@ -6,9 +6,13 @@
 import type { GameEvent, RunState } from '../engine';
 import type { GameMap, Pos } from '../mapgen';
 import type { RouteView } from './map/route-view';
+import type { IdleAction } from './personality';
 import type { WorldRendererDeps } from './world/index';
 
 export type RendererKind = 'world' | 'flat';
+
+/** A visual-only hero action on the map. */
+export type HeroAct = IdleAction | { kind: 'tap' };
 
 export interface Renderer {
   kind: RendererKind;
@@ -24,8 +28,10 @@ export interface Renderer {
   /** Brightens the highlight on `pos` (pointer hover or pad focus); null clears (requirement 23.1). */
   hover(pos: Pos | null): void;
   setReduced(on: boolean): void;
-  /** The hero's speech bubble on the map (requirement 9.2); optional until the personality task draws it. */
-  say?(state: RunState, text: string): void;
+  /** The hero's speech bubble on the map: 2.4 s, fading in and out, kept inside the map (requirement 9.2). */
+  say(state: RunState, text: string): void;
+  /** An idle fidget or "z" (requirements 10.1, 10.2), or the gold sparks of a hero tap (8.1), on the map. */
+  heroAct(state: RunState, act: HeroAct): void;
   /** No frames until the next `show*`. */
   stop(): void;
   dispose(): void;

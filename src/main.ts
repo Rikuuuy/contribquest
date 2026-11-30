@@ -243,7 +243,13 @@ function mountNext(): void {
   const settings = loadSettings(globalThis.localStorage ?? null);
   timing.offset = settings.offset ?? 0;
   timing.hits = { log: [], hist: [...(settings.hist ?? [])] };
-  const screen = createMapScreen({ dispatch });
+  const screen = createMapScreen({
+    dispatch,
+    onHeroTap: () => audio.play('wisp'),
+    onIdle: (act) => {
+      if (act.kind === 'fidget' && act.cls === 'knight') audio.play('block');
+    },
+  });
   const combat = createCombatScreen({
     dispatch,
     testStart: () => testStart,

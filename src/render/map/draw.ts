@@ -27,6 +27,8 @@ export type MapHero = {
   anim: { from: Pos; start: number } | null;
   /** Start of a hop in place (hero tap, idle); null when none. */
   idleHop: number | null;
+  /** -1 after the Rogue's idle turn until the next move; otherwise the hero faces right. */
+  face?: 1 | -1;
 };
 
 export type DrawMapOpts = {
@@ -408,9 +410,10 @@ export function drawMap(ctx: CanvasRenderingContext2D, map: GameMap, L: Layout, 
   const moving = k < 1 || ik < 1;
   const rig = heroRig(now, { moving, land: squash < 1 ? 1 : 0, cls: h.cls }, reduced);
   const key = heroKey(h.cls, h.race, heroFrame(now, { moving: k < 1, reduced }));
-  // Every move goes one column right, so the hero always faces right (requirement 4.8).
-  drawSprite(ctx, key, cx, hy, hss, 1, { sy: squash * (reduced ? 1 : 1 + 0.02 * Math.sin(now / 420)), sx: 2 - squash, rig });
-  heroFX(ctx, h, cx, hy, hss, now, false, 1, reduced);
+  // Every move goes one column right, so the hero faces right (requirement 4.8) except after the Rogue's idle turn.
+  const flip = h.face === -1;
+  drawSprite(ctx, key, cx, hy, hss, 1, { sy: squash * (reduced ? 1 : 1 + 0.02 * Math.sin(now / 420)), sx: 2 - squash, rig, flip });
+  heroFX(ctx, h, cx, hy, hss, now, flip, 1, reduced);
   const motes = Math.round(h.aura * 2);
   for (let i = 0; i < motes; i++) {
     const an = (reduced ? 0 : now / 600) + (i * Math.PI * 2) / motes;

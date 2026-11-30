@@ -2,6 +2,7 @@
 // bubble, drawn in the pixel font with a dark stroke at the projected position of a world anchor. It imports no
 // `three`; the world renderer passes a projector that reuses its own vectors. `pointer-events: none` comes from the
 // `canvas.overlay` CSS rule.
+import { BUBBLE, bubbleAlpha } from './personality';
 
 /** Projects a world point to CSS pixels inside the overlay; false when it is behind the camera. */
 export type Projector = (x: number, y: number, z: number, out: { x: number; y: number }) => boolean;
@@ -113,7 +114,7 @@ export function floatText(o: Overlay, text: string, x: number, y: number, z: num
 }
 
 /** Shows a speech bubble above world point (x, y, z) for `ms` (2.4 s by default). */
-export function speechBubble(o: Overlay, text: string, x: number, y: number, z: number, now: number, ms = 2400): void {
+export function speechBubble(o: Overlay, text: string, x: number, y: number, z: number, now: number, ms: number = BUBBLE.mapMs): void {
   Object.assign(o.bubble, { text, x, y, z, born: now, max: ms, active: true });
 }
 
@@ -177,7 +178,7 @@ export function drawOverlay(o: Overlay, now: number, project: Projector, rise: b
     const bh = px * 2.6;
     const cx = clampInside(o.p.x, bw / 2 + 2, o.w);
     const cy = clampInside(o.p.y - bh, bh / 2 + 2, o.h);
-    x.globalAlpha = textAlpha((now - b.born) / 1000, b.max / 1000);
+    x.globalAlpha = bubbleAlpha(now - b.born, b.max);
     x.fillStyle = 'rgba(12,16,28,.93)';
     x.strokeStyle = '#d9c6ff';
     x.lineWidth = 2;

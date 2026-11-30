@@ -66,6 +66,8 @@ describe('createRenderer', () => {
     pick: () => null,
     hover: vi.fn(),
     setReduced: vi.fn(),
+    say: vi.fn(),
+    heroAct: vi.fn(),
     stop: vi.fn(),
     dispose: vi.fn(),
   });

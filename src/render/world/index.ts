@@ -8,9 +8,9 @@ import type { ClassId, RaceId } from '../../data/schema';
 import { relicById, type GameEvent, type RunState } from '../../engine';
 import type { GameMap, Pos } from '../../mapgen';
 import type { RouteView } from '../map/route-view';
-import { clearOverlay, createOverlay, drawOverlay, floatText, sizeOverlay, type Projector } from '../overlay';
+import { clearOverlay, createOverlay, drawOverlay, floatText, sizeOverlay, speechBubble, type Projector } from '../overlay';
 import { PACING } from '../pacing';
-import type { Renderer } from '../renderer';
+import type { HeroAct, Renderer } from '../renderer';
 import { bonesKey, itemKey, monsterKey, spriteCache } from '../sprites/build';
 import type { MonsterName, SpriteName } from '../sprites/grids';
 import { heroKey, type HeroFrame } from '../sprites/hero';
@@ -31,6 +31,7 @@ import {
   type RigPose,
 } from './arena-scene';
 import { setFireflyQuality, setRigQuality } from './atmosphere';
+import { setFacing } from './billboard';
 import { burst, clearFx, hitStop, ring, setFxQuality, shake, slash, slowMo, visualDt } from './fx3d';
 import {
   anchorOf,
@@ -503,6 +504,7 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
     const killed = events.some((e) => e.type === 'monsterDown');
     for (const e of events) {
       if (e.type === 'moved') {
+        if (e.from.col !== e.to.col || e.from.row !== e.to.row) setFacing(m.hero, 1);
         heroHop(m, e.from, e.to, now, flags);
         if (e.from.col !== e.to.col || e.from.row !== e.to.row) mapBurst(m, e.from, 0.08, { n: 6, color: '#bebed7', speed: 0.6, up: 0.4, grav: -0.3, life: 0.45, jitter: 0.25 });
       } else if (e.type === 'wisp') {
@@ -555,6 +557,30 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
         mapBurst(m, hero, 0.45, { n: 16, color: '#ffd257', speed: 1.4, up: 0.5, grav: -1, life: 0.8 });
         mapText(m, hero, relicById(e.id).name, now, '#ffb13c', { dy: 0.2, life: 1.4 });
       }
+    }
+  }
+
+  /** Idle fidgets, the "z", and the hero-tap sparks on the map (prototype idleTick, heroReact). */
+  function heroAct(m: MapScene, state: RunState, act: HeroAct): void {
+    const now = performance.now();
+    const at = state.pos;
+    if (act.kind === 'tap') {
+      mapBurst(m, at, 0.45, { n: 6, color: '#ffd257', speed: 1.2, up: 0.8, grav: -1, life: 0.7 });
+      mapBurst(m, at, 0.45, { n: 3, color: '#fff3b0', speed: 1.2, up: 0.8, grav: -1, life: 0.7 });
+    } else if (act.kind === 'z') {
+      anchorOf(m, at, _a);
+      floatText(overlay, 'z', _a.x + 0.2, _a.y + 0.85, _a.z, now, { color: '#d9c6ff', size: MAP_TEXT * (0.8 + Math.random() * 0.4), life: 1.6 });
+    } else if (act.cls === 'mage') {
+      mapBurst(m, at, 0.7, { n: 5, color: '#9fe7ff', speed: 0.4, up: 0.5, grav: -1, drag: 1, life: 1 });
+      mapBurst(m, at, 0.7, { n: 3, color: '#5fd0ff', speed: 0.4, up: 0.5, grav: -1, drag: 1, life: 1 });
+    } else if (act.cls === 'knight') mapRing(m, at, { color: '#ffffff', r: 0.05, vr: 1.2, life: 0.35 });
+    else if (act.cls === 'rogue') {
+      setFacing(m.hero, m.hero.mesh.scale.x < 0 ? 1 : -1);
+      heroHop(m, at, at, now, flags);
+      mapBurst(m, at, 0.3, { n: 6, color: '#d8dde6', speed: 1.4, up: 0.6, grav: 4, life: 0.4 });
+    } else {
+      mapBurst(m, at, 0.4, { n: 4, color: '#ffd27a', speed: 0.3, up: 0.4, grav: -0.8, life: 1, jitter: 0.2 });
+      mapBurst(m, at, 0.4, { n: 2, color: '#fff3b0', speed: 0.3, up: 0.4, grav: -0.8, life: 1, jitter: 0.2 });
     }
   }
 
@@ -613,6 +639,14 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
     onEvents(state: RunState, events: readonly GameEvent[]): void {
       if (shown === 'fight') return fightEffects(events);
       if (ms) mapEffects(ms, state, events);
+    },
+    say(state: RunState, text: string): void {
+      if (!ms || shown !== 'map') return;
+      anchorOf(ms, state.pos, _a);
+      speechBubble(overlay, text, _a.x, _a.y + 1.05, _a.z, performance.now());
+    },
+    heroAct(state: RunState, act: HeroAct): void {
+      if (ms && shown === 'map') heroAct(ms, state, act);
     },
     pick(clientX: number, clientY: number): Pos | null {
       if (!ms || !Number.isFinite(clientX) || !Number.isFinite(clientY)) return null;

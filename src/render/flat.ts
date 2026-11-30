@@ -10,7 +10,9 @@ import { tileFromPoint } from './input';
 import { bossRect, drawMap, posCenter, type MapHero } from './map/draw';
 import type { RouteView } from './map/route-view';
 import { PACING } from './pacing';
-import type { Renderer } from './renderer';
+import { BUBBLE, bubbleAlpha } from './personality';
+import type { HeroAct, Renderer } from './renderer';
+import { rrect } from './sprites/draw';
 import {
   drawStage,
   stageBg,
@@ -71,6 +73,8 @@ export function createFlatRenderer(host: HTMLElement, deps: FlatDeps = {}): Rend
   let frameErr = false;
   /** Delayed map effects; dropped when the scene changes. */
   let gen = 0;
+  /** The hero's map speech bubble (requirement 9.2). */
+  let bubble: { text: string; start: number } | null = null;
 
   // Fight
   let stage: Stage | null = null;
@@ -111,7 +115,7 @@ export function createFlatRenderer(host: HTMLElement, deps: FlatDeps = {}): Rend
     fxUpdate(mapFx, dt, !reduced);
     const [sx, sy] = fxShakeOffset(mapFx);
     ctx!.setTransform(r, 0, 0, r, Math.round((off.x + sx) * r), Math.round((off.y + sy) * r));
-    drawMap(ctx!, map, L, {
+    const hc = drawMap(ctx!, map, L, {
       now,
       labels: true,
       reduced,
@@ -123,6 +127,58 @@ export function createFlatRenderer(host: HTMLElement, deps: FlatDeps = {}): Rend
       shards: state?.shards ?? 0,
     });
     fxDraw(mapFx, ctx!);
+    if (shown === 'map' && hc) drawBubble(now, hc.x, hc.y);
+  }
+
+  /** The prototype drawMapBubble: above the hero, clamped inside the map, fading in and out. */
+  function drawBubble(now: number, hx: number, hy: number): void {
+    if (!bubble || !L) return;
+    const age = now - bubble.start;
+    if (age >= BUBBLE.mapMs) {
+      bubble = null;
+      return;
+    }
+    const c = ctx!;
+    c.save();
+    c.font = '600 12px system-ui, sans-serif';
+    c.textBaseline = 'middle';
+    c.textAlign = 'center';
+    const w = c.measureText(bubble.text).width + 18;
+    const h = 24;
+    const x = Math.min(Math.max(hx, w / 2 + 2), Math.max(w / 2 + 2, L.w - w / 2 - 2));
+    const y = Math.max(h / 2 + 2, hy - L.tile * 0.95);
+    c.globalAlpha = bubbleAlpha(age, BUBBLE.mapMs);
+    c.fillStyle = '#05060a';
+    rrect(c, x - w / 2 - 2, y - h / 2 - 2, w + 4, h + 4, 8);
+    c.fill();
+    c.fillStyle = '#f4efe0';
+    rrect(c, x - w / 2, y - h / 2, w, h, 7);
+    c.fill();
+    c.beginPath();
+    c.moveTo(hx - 5, y + h / 2);
+    c.lineTo(hx + 5, y + h / 2);
+    c.lineTo(hx, y + h / 2 + 7);
+    c.fill();
+    c.fillStyle = '#14121c';
+    c.fillText(bubble.text, x, y + 1);
+    c.restore();
+  }
+
+  /** Idle fidgets, the "z", and the hero-tap sparks (prototype idleTick, heroReact). */
+  function heroAct(act: HeroAct): void {
+    if (!L || !hero || shown !== 'map') return;
+    const T = L.tile;
+    const [x, y] = at(hero.pos);
+    const now = performance.now();
+    if (act.kind === 'tap') fxBurst(mapFx, x, y, 8, { color: ['#ffd257', '#fff3b0'], speed: 80, grav: -60, life: 0.7, size: 2, glow: true });
+    else if (act.kind === 'z') fxText(mapFx, x + 12, y - T * 0.55, 'z', { color: '#d9c6ff', size: 8 + Math.floor(Math.random() * 4), vy: -26, life: 1.6 });
+    else if (act.cls === 'mage') fxBurst(mapFx, x + T * 0.3, y - T * 0.45, 8, { color: ['#9fe7ff', '#5fd0ff'], speed: 30, grav: -60, drag: 1, life: 1, size: 2, glow: true });
+    else if (act.cls === 'knight') fxRing(mapFx, x + T * 0.3, y - T * 0.3, { color: '#ffffff', vr: 60, w: 2, life: 0.35 });
+    else if (act.cls === 'rogue') {
+      hero.face = hero.face === -1 ? 1 : -1;
+      hero.idleHop = now;
+      fxBurst(mapFx, x, y, 6, { color: '#d8dde6', speed: 90, grav: 100, life: 0.4, size: 2 });
+    } else fxBurst(mapFx, x + T * 0.35, y + T * 0.1, 6, { color: ['#ffd27a', '#fff3b0'], speed: 25, grav: -40, life: 1, size: 2, glow: true });
   }
 
   function frame(now: number): void {
@@ -191,7 +247,10 @@ export function createFlatRenderer(host: HTMLElement, deps: FlatDeps = {}): Rend
         if (e.from.col === e.to.col && e.from.row === e.to.row) {
           if (hero) hero.idleHop = now;
         } else {
-          if (hero) hero.anim = { from: { ...e.from }, start: now };
+          if (hero) {
+            hero.anim = { from: { ...e.from }, start: now };
+            hero.face = 1;
+          }
           const [x, y] = at(e.from);
           fxBurst(mapFx, x, y + T * 0.3, 6, { color: 'rgba(190,190,215,.7)', speed: 40, grav: -20, life: 0.45, size: 2 });
         }
@@ -311,6 +370,7 @@ export function createFlatRenderer(host: HTMLElement, deps: FlatDeps = {}): Rend
       view = v;
       shown = 'map';
       setMap(s.map);
+      if (newRun) bubble = null;
       if (newRun || !hero) hero = { pos: { ...s.pos }, cls: s.hero.cls, race: s.hero.race, aura: s.hero.aura, anim: null, idleHop: null };
       else {
         hero.pos = { ...s.pos };
@@ -343,6 +403,12 @@ export function createFlatRenderer(host: HTMLElement, deps: FlatDeps = {}): Rend
     onEvents(s: RunState, events: readonly GameEvent[]): void {
       if (shown === 'fight') fightEffects(s, events);
       else if (shown === 'map') mapEffects(s, events);
+    },
+    say(_s: RunState, line: string): void {
+      bubble = { text: line, start: performance.now() };
+    },
+    heroAct(_s: RunState, act: HeroAct): void {
+      heroAct(act);
     },
     pick(clientX: number, clientY: number): Pos | null {
       if (shown !== 'map' || !map || !L || !Number.isFinite(clientX) || !Number.isFinite(clientY)) return null;
