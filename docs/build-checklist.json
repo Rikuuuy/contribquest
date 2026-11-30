@@ -1780,7 +1780,7 @@
       "spec": "presentation",
       "task": "14.2",
       "title": "Take the map and a boss fight at 1280 \u00d7 720 and 390 \u00d7 844 from the new build with the Playwright power and put them next to `3d-map-billboard.png` and `3d-battle-billboard.png` in `docs/look.md`; add the flat renderer and reduced-motion shots, the HTML screens (start, summary, relic offer, results) next to `docs/screenshots/`, the legal-tile highlight, fog columns, boss node, and best-day marker, and the text contrast check of the palette pairs (4.5:1)",
-      "status": "todo",
+      "status": "done",
       "verify": "every row in `docs/look.md` is ticked"
     },
     {
