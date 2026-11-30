@@ -1473,7 +1473,7 @@
       "spec": "presentation",
       "task": "5.2",
       "title": "Summary screen from `summaryView`, race and class cards with lock state, Calm and Auto-timing options, avatar",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build"
     },
     {

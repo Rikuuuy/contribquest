@@ -24,7 +24,7 @@ import {
 import { createBackground } from './render/background';
 import { $, show } from './render/dom';
 import { whiteOut } from './render/fx';
-import { pressError, recordHit, type HitLog } from './render/hit-meter';
+import { calibratedOffset, pressError, recordHit, type HitLog } from './render/hit-meter';
 import { hudView } from './render/hud';
 import { isArrowKey, isMuteKey, relicKey, routeKey } from './render/input';
 import { routeView, targetFor } from './render/map/route-view';
@@ -37,6 +37,7 @@ import { createCombatScreen } from './render/screens/combat';
 import { renderEndPanel, renderRelicPanel } from './render/screens/debug-panels';
 import { createMapScreen } from './render/screens/map';
 import { createStartScreen } from './render/screens/start';
+import { createSummaryScreen } from './render/screens/summary';
 
 let state: RunState | null = null;
 /** `performance.now()` when the current test (by `testId`) was first rendered. */
@@ -47,13 +48,15 @@ const timers: { deadline: ReturnType<typeof setTimeout> | null; advance: ReturnT
   advance: null,
 };
 const listeners = new Set<(s: RunState) => void>();
+/** True while the map screen is shown: movement, combat, and relic keys reach the run only then. */
+let keysLive = false;
 /** The mode of the test the last step's press went to (the charge sound); null when the step was no press. */
 let lastPress: Mode | null = null;
 const pacer = new Pacer();
 /**
- * Timing feedback (requirement 17): the offset in ms subtracted from every press and release time (the summary's
- * slider sets it with task 5.2; 0 until then), the hit-error history, and the error of the input the last step
- * graded against a target (null when it graded none).
+ * Timing feedback (requirement 17): the offset in ms subtracted from every press and release time (set by the
+ * summary's slider and saved in settings), the hit-error history, and the error of the input the last step graded
+ * against a target (null when it graded none).
  */
 const timing: { offset: number; hits: HitLog; lastError: number | null } = {
   offset: 0,
@@ -154,7 +157,7 @@ function typing(t: EventTarget | null): boolean {
  * and `targetFor`; a branch with no legal move sends nothing (FR-MOV-1, FR-MOV-8).
  */
 function onKeyDown(e: KeyboardEvent): void {
-  if (!state || typing(e.target)) return;
+  if (!state || !keysLive || typing(e.target)) return;
   if (state.status === 'combat') {
     const k = combatKey(e.key);
     if (!k) return;
@@ -184,7 +187,7 @@ function onKeyDown(e: KeyboardEvent): void {
 }
 
 function onKeyUp(e: KeyboardEvent): void {
-  if (!inTest() || combatKey(e.key) !== 'hit') return;
+  if (!keysLive || !inTest() || combatKey(e.key) !== 'hit') return;
   dispatch({ type: 'release', t: testTime(e.timeStamp), key: e.key.toLowerCase() });
 }
 
@@ -222,6 +225,8 @@ const BLESSING_DELAY_MS = 600;
  */
 function mountNext(): void {
   const settings = loadSettings(globalThis.localStorage ?? null);
+  timing.offset = settings.offset ?? 0;
+  timing.hits = { log: [], hist: [...(settings.hist ?? [])] };
   const screen = createMapScreen({ dispatch });
   const combat = createCombatScreen({
     dispatch,
@@ -242,6 +247,7 @@ function mountNext(): void {
   /** Shows a screen and sets its music (requirement 14.2). */
   function showScreen(id: ScreenId): void {
     screenId = id;
+    keysLive = id === 'map';
     show(`screen-${id}`);
     audio.setMode(musicModeFor(id, state));
     if (id !== 'map') audio.setLowHp(false);
@@ -326,8 +332,65 @@ function mountNext(): void {
   function begin(data: RunData): void {
     const r = newRun(data.set, data.heroSet, settings);
     if (!r.ok) return showStart(r.error.message);
-    enter(r.value);
+    showSummary(r.value);
   }
+
+  const runOptions = () => ({ calm: settings.calm, assist: settings.assist });
+  const refreshCalib = (note?: string) => summary.calib(timing.offset, timing.hits.hist, note);
+
+  /** The summary for a new run (requirement 7.3); the run is driven, but the map screen is not drawn yet. */
+  function showSummary(run: RunState): void {
+    showScreen('summary');
+    setRun(run);
+    refreshCalib();
+    $('#btn-enter').focus({ preventScroll: true });
+  }
+
+  const summary = createSummaryScreen({
+    onRace: (race) => {
+      if (!state || state.stats.steps > 0) return;
+      settings.heroRace = race;
+      saveSettings(storage, settings);
+      dispatch({ type: 'chooseRace', race });
+      summary.focusChosen('race');
+    },
+    onClass: (cls) => {
+      if (!state || state.stats.steps > 0) return;
+      settings.heroClass = cls;
+      saveSettings(storage, settings);
+      dispatch({ type: 'chooseClass', cls });
+      audio.play('levelup');
+      summary.focusChosen('class');
+    },
+    onOptions: (o) => {
+      settings.calm = o.calm;
+      settings.assist = o.assist;
+      saveSettings(storage, settings);
+      dispatch({ type: 'setOptions', opts: o });
+    },
+    onOffset: (ms) => {
+      settings.offset = ms;
+      timing.offset = ms;
+      saveSettings(storage, settings);
+      refreshCalib();
+    },
+    onCalibrate: () => {
+      const v = calibratedOffset(timing.offset, timing.hits.hist);
+      if (v === null) return refreshCalib();
+      timing.offset = settings.offset = v;
+      timing.hits = { log: timing.hits.log, hist: [] };
+      settings.hist = [];
+      saveSettings(storage, settings);
+      refreshCalib('Calibrated. Your presses are now measured against your own timing.');
+    },
+    onEnter: () => {
+      if (state) enter(state);
+    },
+    onBack: () => {
+      showStart();
+      startScreen.focus();
+    },
+  });
 
   function startDemo(): void {
     begin({ set: loadDemo(() => Date.now()), heroSet: null });
@@ -375,12 +438,17 @@ function mountNext(): void {
     fresh = true;
     screen.setRenderer(renderer);
     if (!REDUCED) audio.play('rise');
-    setRun(run);
+    if (run !== state) setRun(run);
     dispatch({ type: 'enterMap' });
     $('#map-host').focus({ preventScroll: true });
   }
 
   onState((s) => {
+    if (timing.lastError !== null) {
+      settings.hist = [...timing.hits.hist];
+      saveSettings(storage, settings);
+    }
+    if (screenId === 'summary') return summary.render(s, runOptions());
     // Sounds for the step's events, on their effect timing; the music follows the screen and fight.
     for (const c of soundsFor(s.events, { test: s.combat?.test ?? null, press: lastPress }))
       if (c.at > 0) setTimeout(() => audio.play(c.name, c.gain), c.at);
