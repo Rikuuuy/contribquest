@@ -35,6 +35,7 @@ import { isArrowKey, isMuteKey, relicKey, routeKey } from './render/input';
 import { routeView, targetFor } from './render/map/route-view';
 import { onReducedChange, REDUCED } from './render/motion';
 import { PACING, Pacer, resolvedKind } from './render/pacing';
+import { CLASS_LINES } from './render/personality';
 import { parseRendererParam, pickRenderer, probeWebGL2 } from './render/caps';
 import { createFlatRenderer } from './render/flat';
 import { createRenderer, type Renderer, type WorldModule } from './render/renderer';
@@ -372,6 +373,7 @@ function mountNext(): void {
       settings.heroRace = race;
       saveSettings(storage, settings);
       dispatch({ type: 'chooseRace', race });
+      summary.react(RACE_INFO[race].lines[0]);
       summary.focusChosen('race');
     },
     onClass: (cls) => {
@@ -379,6 +381,7 @@ function mountNext(): void {
       settings.heroClass = cls;
       saveSettings(storage, settings);
       dispatch({ type: 'chooseClass', cls });
+      summary.react(CLASS_LINES[cls]);
       audio.play('levelup');
       summary.focusChosen('class');
     },
@@ -407,6 +410,7 @@ function mountNext(): void {
       if (state) enter(true);
     },
     onBack: leaveRun,
+    onPoke: () => audio.play('wisp'),
   });
 
   /**

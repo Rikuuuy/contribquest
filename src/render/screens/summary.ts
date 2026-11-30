@@ -1,15 +1,19 @@
 // The summary screen (prototype showSummary, renderRacePick, renderClassPick, refreshCalib; requirements 7.3–7.6,
 // 17.5). It renders progression's `summaryView`, the race and class cards as radio buttons with a 2× sprite, the
-// Calm and Auto-timing options, the timing offset calibration, and the avatar. The portrait is drawn still here;
-// its animation, hop, and lines belong to the personality module. Every choice goes back to main.ts, which
-// dispatches and saves.
+// Calm and Auto-timing options, the timing offset calibration, and the avatar. The portrait (prototype
+// drawPortrait, heroSay, pokePortrait; requirements 7.1, 7.2, 7.4) breathes, follows the pointer with its eyes,
+// plays the class flourish, and hops and speaks when poked or after a choice. Every choice goes back to main.ts,
+// which dispatches and saves.
 import type { ClassId, RaceId } from '../../data/schema';
 import { CLASS_INFO, classCardLine, classDiff, RACE_INFO, summaryView, type RunState } from '../../engine';
 import { $, esc, sizeCanvas } from '../dom';
 import { avgOffset, HIT_METER, offText } from '../hit-meter';
 import { starsHtml } from '../hud';
-import { drawSprite, glow } from '../sprites/draw';
-import { heroFX, heroKey } from '../sprites/hero';
+import { REDUCED } from '../motion';
+import { BUBBLE, linePool, pickLine, PORTRAIT_HOP_MS } from '../personality';
+import { drawSprite, glow, shadow } from '../sprites/draw';
+import { heroFrame, heroFX, heroKey } from '../sprites/hero';
+import { heroRig } from '../sprites/rig';
 
 export type SummaryOptions = { calm: boolean; assist: boolean };
 
@@ -24,6 +28,8 @@ export type SummaryDeps = {
   onEnter(): void;
   /** "Different username". */
   onBack(): void;
+  /** The portrait was clicked or activated with Enter or Space (the `wisp` sound). */
+  onPoke?(): void;
 };
 
 export type SummaryScreen = {
@@ -33,10 +39,14 @@ export type SummaryScreen = {
   calib(offset: number, hist: readonly number[], note?: string): void;
   /** Focuses the chosen card of a group, after a choice re-rendered it. */
   focusChosen(group: 'race' | 'class'): void;
+  /** The portrait hops and says `text` (a race or class choice, requirement 7.4). */
+  react(text: string): void;
 };
 
 export const PORTRAIT_SIZE = 170;
 export const PORTRAIT_SCALE = 6;
+/** Pointer distance from the portrait centre past which the eyes look aside (px). */
+const LOOK_PX = 50;
 const CARD_SIZE = 56;
 const CARD_SCALE = 2;
 
@@ -96,14 +106,93 @@ export function createSummaryScreen(deps: SummaryDeps, root: ParentNode = docume
     box.appendChild(b);
   }
 
-  function drawPortrait(s: RunState): void {
-    const ctx = sizeCanvas(portrait, PORTRAIT_SIZE, PORTRAIT_SIZE);
-    const c = PORTRAIT_SIZE / 2;
-    const h = s.hero;
-    if (h.aura) glow(ctx, c, c, 70, 'rgba(157,123,255,A)', 0.18 + 0.06 * h.aura);
-    drawSprite(ctx, heroKey(h.cls, h.race), c, c, PORTRAIT_SCALE);
-    heroFX(ctx, { cls: h.cls, race: h.race }, c, c, PORTRAIT_SCALE, 0);
+  // Portrait animation: the run shown, the last hop, the pointer x, and the bubble timer.
+  const pt = { run: null as RunState | null, ctx: null as CanvasRenderingContext2D | null, hop: -Infinity, mx: null as number | null, raf: 0 };
+  const bubble = root.querySelector<HTMLElement>('#portrait-bubble');
+  let bubbleTimer: ReturnType<typeof setTimeout> | null = null;
+  const summaryEl = portrait.closest<HTMLElement>('.screen');
+
+  function say(text: string): void {
+    if (!bubble || !text) return;
+    bubble.textContent = text;
+    bubble.hidden = false;
+    if (bubbleTimer !== null) clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(() => {
+      bubbleTimer = null;
+      bubble.hidden = true;
+    }, BUBBLE.portraitMs);
   }
+
+  /** The prototype drawPortrait at time `now`. */
+  function drawPortrait(now: number): void {
+    const ctx = pt.ctx;
+    const s = pt.run;
+    if (!ctx || !s) return;
+    const h = s.hero;
+    const reduced = REDUCED;
+    const c = PORTRAIT_SIZE / 2;
+    ctx.clearRect(0, 0, PORTRAIT_SIZE, PORTRAIT_SIZE);
+    if (h.aura) glow(ctx, c, 90, 82, 'rgba(180,140,255,A)', 0.18 + 0.1 * h.aura + (reduced ? 0 : 0.05 * Math.sin(now / 400)));
+    let look: -1 | 0 | 1 = 0;
+    if (pt.mx !== null) {
+      const r = portrait.getBoundingClientRect();
+      const dx = pt.mx - (r.left + r.width / 2);
+      look = dx < -LOOK_PX ? -1 : dx > LOOK_PX ? 1 : 0;
+    }
+    const hk = Math.min(1, Math.max(0, (now - pt.hop) / PORTRAIT_HOP_MS));
+    const hop = reduced ? 0 : Math.sin(Math.PI * hk) * 18;
+    const breathe = reduced ? 1 : 1 + 0.025 * Math.sin(now / 450);
+    shadow(ctx, c, 160, 90 - hop, 0.4);
+    const rig = heroRig(now, { look, land: hk > 0.8 && hk < 1 ? 1 : 0, cls: h.cls }, reduced);
+    const y = 86 - hop;
+    drawSprite(ctx, heroKey(h.cls, h.race, heroFrame(now, { look, reduced })), c, y, PORTRAIT_SCALE, 1, { sy: breathe, rig });
+    heroFX(ctx, h, c, y, PORTRAIT_SCALE, now, false, 1, reduced);
+    if (reduced) return;
+    // The class flourish, once per 4 s cycle.
+    const ph = (now / 1000) % 4;
+    if (h.cls === 'mage' && ph < 1.2) {
+      ctx.fillStyle = `rgba(159,231,255,${0.8 - ph * 0.6})`;
+      for (let i = 0; i < 3; i++) ctx.fillRect(140 + Math.sin(now / 200 + i) * 6, 40 - ph * 20 - i * 6, 3, 3);
+    } else if (h.cls === 'wanderer' && ph < 1.4) glow(ctx, 136, 108, 16, 'rgba(255,210,122,A)', 0.6 - ph * 0.4);
+    else if (h.cls === 'knight' && ph > 3.6) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(130, 40 + ((ph - 3.6) / 0.4) * 40, 4, 4);
+    } else if (h.cls === 'rogue' && ph > 3.5) {
+      ctx.fillStyle = '#d8dde6';
+      const a = (ph - 3.5) * 12;
+      ctx.fillRect(22 + Math.cos(a) * 6, 112 + Math.sin(a) * 6, 3, 3);
+      ctx.fillRect(148 - Math.cos(a) * 6, 112 + Math.sin(a) * 6, 3, 3);
+    }
+  }
+
+  /** Runs while the summary is visible; `render` restarts it. */
+  function portraitFrame(now: number): void {
+    pt.raf = 0;
+    if (!pt.run || summaryEl?.hidden) return;
+    try {
+      drawPortrait(now);
+    } catch (e) {
+      console.error(e);
+      return;
+    }
+    pt.raf = requestAnimationFrame(portraitFrame);
+  }
+
+  function poke(): void {
+    if (!pt.run) return;
+    pt.hop = performance.now();
+    say(pickLine(linePool(pt.run.hero), Math.random()));
+    deps.onPoke?.();
+  }
+  portrait.addEventListener('click', poke);
+  portrait.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    poke();
+  });
+  addEventListener('pointermove', (e) => {
+    pt.mx = e.clientX;
+  });
 
   const screen: SummaryScreen = {
     render(s: RunState, o: SummaryOptions): void {
@@ -155,7 +244,10 @@ export function createSummaryScreen(deps: SummaryDeps, root: ParentNode = docume
       }
       calm.checked = o.calm;
       assist.checked = o.assist;
-      drawPortrait(s);
+      if (!pt.ctx) pt.ctx = sizeCanvas(portrait, PORTRAIT_SIZE, PORTRAIT_SIZE);
+      pt.run = s;
+      drawPortrait(performance.now());
+      if (!pt.raf && typeof requestAnimationFrame === 'function') pt.raf = requestAnimationFrame(portraitFrame);
     },
     calib(ms: number, hist: readonly number[], note?: string): void {
       offset.value = String(ms);
@@ -166,6 +258,10 @@ export function createSummaryScreen(deps: SummaryDeps, root: ParentNode = docume
     focusChosen(group: 'race' | 'class'): void {
       const box = group === 'race' ? raceBox : classBox;
       box.querySelector<HTMLElement>('.class-card[aria-checked="true"]')?.focus();
+    },
+    react(text: string): void {
+      pt.hop = performance.now();
+      say(text);
     },
   };
   return screen;

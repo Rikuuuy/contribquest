@@ -1581,7 +1581,7 @@
       "spec": "presentation",
       "task": "8.2",
       "title": "Summary portrait (6\u00d7, breathing, eye follow, flourish, click and key hop) and race and class choice lines",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build"
     },
     {
