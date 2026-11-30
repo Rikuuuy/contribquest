@@ -1192,7 +1192,7 @@
       "spec": "progression",
       "task": "8.3",
       "title": "Write `tests/engine/trophies.test.ts`",
-      "status": "todo",
+      "status": "done",
       "verify": "npx vitest --run tests/engine/trophies.test.ts"
     },
     {
