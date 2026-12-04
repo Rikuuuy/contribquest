@@ -10,7 +10,9 @@ import {
   makeFireflies,
   makeFogBank,
   makeLightRig,
+  setFogQuality,
   setFogStart,
+  setRigQuality,
   type LightItem,
   type LightRig,
 } from '../../src/render/world/atmosphere';
@@ -220,5 +222,24 @@ describe('requirement 21.4: the fog bank', () => {
     // the layers move at different speeds, so they slide past each other
     const d = bank.maps.map((t, i) => t.offset.x - i * 0.37);
     expect(new Set(d.map((v) => v.toFixed(6))).size).toBe(3);
+  });
+});
+
+describe('quality potato: one point light, one fog layer', () => {
+  it('keeps only the lantern slot and restores all four above potato', () => {
+    const { rig: r } = rig('potato');
+    expect(r.slots.map((s) => s.light.visible)).toEqual([true, false, false, false]);
+    setRigQuality(r, 'low');
+    expect(r.slots.every((s) => s.light.visible)).toBe(true);
+  });
+
+  it('draws one fog layer at potato and three otherwise', () => {
+    const bank = makeFogBank({ cols: 13, rows: 7, seed: 3 });
+    setFogQuality(bank, 'potato');
+    expect(bank.layers.filter((m) => m.visible)).toHaveLength(1);
+    for (const q of QUALITIES) {
+      setFogQuality(bank, q);
+      expect(bank.layers.filter((m) => m.visible)).toHaveLength(3);
+    }
   });
 });

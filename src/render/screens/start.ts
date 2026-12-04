@@ -1,6 +1,7 @@
 // The start and loading screens (prototype startUser, refreshContinue; requirements 1.1–1.4, 15.2). The teaser
 // loop belongs to the renderer (`showTeaser`); this module owns the form, the error line with its demo link, the
 // Continue button, the trophy line, and the loading text. It never loads anything: main.ts calls the data layer.
+import type { Graphics } from '../../data/settings';
 import { $, esc } from '../dom';
 
 export type StartScreenDeps = {
@@ -10,6 +11,8 @@ export type StartScreenDeps = {
   onDemo(): void;
   /** The Continue button. */
   onContinue(): void;
+  /** The Graphics select changed (requirement 25.9); main.ts saves it and swaps the renderer. */
+  onGraphics?(g: Graphics): void;
 };
 
 export type StartScreen = {
@@ -25,6 +28,8 @@ export type StartScreen = {
   fill(username: string, friend?: string | null): void;
   /** Focuses the username field. */
   focus(): void;
+  /** Shows the Graphics setting; `locked` disables the select because `?renderer=` decides. */
+  setGraphics(g: Graphics, locked: boolean): void;
 };
 
 /** The error line's markup: the escaped message, then the demo link (prototype wording). */
@@ -43,6 +48,7 @@ export function createStartScreen(deps: StartScreenDeps, root: ParentNode = docu
   const contBtn = $<HTMLButtonElement>('#btn-continue', root);
   const trophies = $('#start-trophies', root);
   const loading = $('#loading-text', root);
+  const gfx = root.querySelector<HTMLSelectElement>('#opt-gfx-start');
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -56,6 +62,7 @@ export function createStartScreen(deps: StartScreenDeps, root: ParentNode = docu
     e.preventDefault();
     deps.onDemo();
   });
+  gfx?.addEventListener('change', () => deps.onGraphics?.(gfx.value as Graphics));
 
   return {
     error(message: string | null, demoLink = true): void {
@@ -78,6 +85,12 @@ export function createStartScreen(deps: StartScreenDeps, root: ParentNode = docu
     },
     focus(): void {
       user.focus({ preventScroll: true });
+    },
+    setGraphics(g: Graphics, locked: boolean): void {
+      if (!gfx) return;
+      gfx.value = g;
+      gfx.disabled = locked;
+      gfx.title = locked ? 'Set by ?renderer= in the address' : '';
     },
   };
 }

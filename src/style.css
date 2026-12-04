@@ -112,6 +112,9 @@ button.ghost { background: transparent; color: var(--purple); border-color: #5d3
 #btn-qte { font-size: 13px; padding: 14px 28px; }
 .settings { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; font-size: 13.5px; color: var(--muted); }
 .settings input { accent-color: var(--purple); margin-right: 6px; }
+.gfx select { font: inherit; color: var(--text); background: #0f1320; border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; }
+.gfx select:focus-visible { outline: 3px solid var(--purple); outline-offset: 1px; }
+.gfx select:disabled { opacity: .6; }
 .calib { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .calib input[type=range] { width: 140px; margin: 0; }
 .calib b { color: var(--text); min-width: 56px; }
@@ -127,6 +130,8 @@ h1.title { animation: flicker 7s infinite; }
 button { transition: filter .15s, transform .05s; }
 button:hover { filter: brightness(1.15) drop-shadow(0 0 8px rgba(180,140,255,.4)); }
 #combat { position: fixed; inset: 0; z-index: 4; overflow: auto; padding: 12px; background: rgba(4,5,10,.8); border-radius: 0; backdrop-filter: blur(2px); }
+/* Software renderer (no GPU): the full-screen backdrop blur is re-rasterised on the CPU every frame. */
+.soft-gpu #combat { backdrop-filter: none; }
 .fight { position: relative; overflow: hidden; animation: fightIn .3s cubic-bezier(.2,1.4,.4,1); margin: auto; }
 @keyframes fightIn { from { transform: scale(.55) rotate(-4deg); opacity: 0; } }
 .fight.boss { border-color: #b48cff; animation: fightIn .3s cubic-bezier(.2,1.4,.4,1), bossPulse 1.6s ease-in-out .3s infinite; }

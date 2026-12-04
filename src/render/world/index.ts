@@ -30,7 +30,7 @@ import {
   type ArenaScene,
   type RigPose,
 } from './arena-scene';
-import { setFireflyQuality, setRigQuality } from './atmosphere';
+import { setFireflyQuality, setFogQuality, setRigQuality } from './atmosphere';
 import { setFacing } from './billboard';
 import { burst, clearFx, hitStop, ring, setFxQuality, shake, slash, slowMo, visualDt } from './fx3d';
 import {
@@ -38,6 +38,7 @@ import {
   buildMapScene,
   disposeMapScene,
   heroHop,
+  mapBusy,
   pickTile,
   setAspect,
   setHover,
@@ -47,15 +48,19 @@ import {
   type MapScene,
   type WorldDeps,
 } from './map-scene';
-import { motionFlags, type MotionFlags } from './motion-flags';
-import { FrameStats, initialQuality, nextQuality, pixelRatio, QUALITY, WARMUP_FRAMES, type Quality } from './quality';
+import { ambientStill, motionFlags, type MotionFlags } from './motion-flags';
+import { drawRatio, frameDue, FrameStats, initialQuality, nextQuality, pixelRatio, QUALITY, shouldSwitchToFlat, WARMUP_FRAMES, type Quality } from './quality';
 
 export type WorldRendererDeps = Partial<WorldDeps> & {
   /** Coarse pointer (phones): antialiasing off and quality `medium` (requirement 25.1). */
   coarse?: boolean;
+  /** Software rasterizer (SwiftShader, llvmpipe): antialiasing off and quality `potato` (requirement 25.1). */
+  software?: boolean;
   reduced?: boolean;
   /** Called once when the renderer cannot continue (context lost for 3 s, repeated frame errors). */
   onFail?: (reason: string) => void;
+  /** Called once when frames stay over 40 ms at `potato`; the caller swaps to the flat renderer for the session. */
+  onSlow?: () => void;
 };
 
 /** Visual numbers for the perf checks, written into the same object once per second. Never game state. */
@@ -149,17 +154,27 @@ const mapKey = (m: GameMap) => `${m.seed}:${m.tiles[0]?.day.date ?? ''}:${m.cols
  */
 export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps = {}): Renderer {
   const coarse = deps.coarse ?? false;
+  const software = deps.software ?? false;
   const world: WorldDeps = { spriteCanvas: deps.spriteCanvas ?? spriteCanvasFor, textCanvas: deps.textCanvas ?? textCanvasFor };
   const canvas = document.createElement('canvas');
   canvas.className = 'world';
-  const gl = new WebGLRenderer({ canvas, antialias: !coarse, powerPreference: 'high-performance' });
+  let quality: Quality = initialQuality(coarse, software);
+  // Antialiasing is fixed at creation: off on phones, software rasterizers, and a `potato` start.
+  const gl = new WebGLRenderer({ canvas, antialias: !coarse && !software && QUALITY[quality].antialias, powerPreference: 'high-performance' });
   gl.outputColorSpace = SRGBColorSpace;
   gl.toneMapping = ACESFilmicToneMapping;
   gl.toneMappingExposure = 1.15;
   gl.shadowMap.type = PCFShadowMap;
 
-  let quality: Quality = initialQuality(coarse);
   let flags: Readonly<MotionFlags> = motionFlags(deps.reduced ?? false);
+  /** The flags `tickMap` and `tickArena` get: ambient motion frozen on the map and petals off at `potato`. */
+  let mapFlags = flags;
+  let arenaFlags = flags;
+  const tickFlags = () => {
+    const Q = QUALITY[quality];
+    mapFlags = Q.onDemand ? ambientStill(flags) : flags;
+    arenaFlags = Q.ambient || !flags.petals ? flags : Object.freeze({ ...flags, petals: false });
+  };
   let ms: MapScene | null = null;
   let msKey = '';
   let arena: ArenaScene | null = null;
@@ -183,6 +198,13 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
   let teaserAt = 0;
   let raf = 0;
   let running = false;
+  /** Render-on-demand (`potato`): the loop stopped because nothing moves; `wake` resumes it. */
+  let idle = false;
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Draw the next callback even under the fps cap (the first frame after a wake). */
+  let force = false;
+  /** Callback time of the last drawn frame until the next callback measures its cost, else −1. */
+  let pending = -1;
   let lost = false;
   let failed = false;
   let lostTimer: ReturnType<typeof setTimeout> | null = null;
@@ -200,6 +222,7 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
     if (failed) return;
     failed = true;
     stopLoop();
+    clearIdle();
     // The 2D stage under the canvas shows again (requirement 24).
     canvas.remove();
     overlay.canvas.remove();
@@ -207,11 +230,26 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
     deps.onFail?.(reason);
   };
 
+  /** Hands over to the flat renderer for the session when even `potato` is too slow (not a failure). */
+  const tooSlow = () => {
+    if (failed) return;
+    failed = true;
+    stopLoop();
+    clearIdle();
+    canvas.remove();
+    overlay.canvas.remove();
+    console.info('3D view too slow on this device, using the simple view.');
+    deps.onSlow?.();
+  };
+
   function applyQuality(q: Quality): void {
     quality = q;
     const Q = QUALITY[q];
-    gl.setPixelRatio(pixelRatio(globalThis.devicePixelRatio, q));
+    // `potato` draws at half the CSS size; CSS upscales the canvas with hard pixel edges.
+    gl.setPixelRatio(drawRatio(globalThis.devicePixelRatio, q));
+    canvas.style.imageRendering = Q.renderScale < 1 ? 'pixelated' : '';
     gl.shadowMap.enabled = Q.shadows;
+    tickFlags();
     if (ms) {
       const shadow = ms.rig.moon.shadow;
       shadow.map?.dispose();
@@ -219,6 +257,8 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
       setRigQuality(ms.rig, q);
       setFireflyQuality(ms.fireflies, q);
       setFxQuality(ms.fx, q);
+      setFogQuality(ms.fog, q);
+      ms.aura.visible = Q.ambient;
     }
     if (arena) {
       const shadow = arena.rig.moon.shadow;
@@ -230,6 +270,7 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
     }
     stats.quality = q;
     resize();
+    wake();
   }
 
   function resize(): void {
@@ -237,20 +278,33 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
     const h = current.clientHeight;
     if (w < 1 || h < 1) return;
     gl.setSize(w, h, false);
-    sizeOverlay(overlay, w, h, gl.getPixelRatio());
+    // The overlay text keeps the full ratio, so it stays sharp when the 3D view is drawn at a lower scale.
+    sizeOverlay(overlay, w, h, pixelRatio(globalThis.devicePixelRatio, quality));
     if (ms && shown !== 'fight') setAspect(ms, w / h);
     if (arena) setArenaAspect(arena, w / h);
+    wake();
   }
 
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => resize()) : null;
 
+  /**
+   * One animation-frame callback. The cost of a drawn frame is the time to the next callback, so capped and
+   * skipped callbacks do not count; the 30 fps cap at `low` and `potato` skips callbacks until `frameDue`.
+   */
   function frame(now: number): void {
     raf = requestAnimationFrame(frame);
     try {
+      if (pending >= 0) {
+        const cost = Math.min(50, Math.max(0, now - pending));
+        pending = -1;
+        if (measure(now, cost)) return;
+      }
+      if (!force && !frameDue(now, last, quality)) return;
+      force = false;
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
       if (shown === 'fight' && arena) {
-        tickArena(arena, now, visualDt(arena.clock, now, dt), flags);
+        tickArena(arena, now, visualDt(arena.clock, now, dt), arenaFlags);
         gl.render(arena.scene, arena.camera);
         drawOverlay(overlay, now, project, flags.textRise);
       } else {
@@ -258,8 +312,10 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
         drawOverlay(overlay, now, project, flags.textRise);
         renderMap(now, dt);
       }
-      afterFrame(now, dt);
+      pending = now;
+      afterFrame(now);
       fails = 0;
+      if (QUALITY[quality].onDemand && shown !== 'fight' && ms && !overlay.dirty && !mapBusy(ms, now, mapFlags)) goIdle(now);
     } catch (e) {
       if (fails === 0) console.error(e);
       if (++fails >= MAX_FRAME_FAILS) fail('frame errors');
@@ -272,13 +328,17 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
       teaserAt = now;
       startRise(ms, now, flags);
     }
-    tickMap(ms, now, dt, flags);
+    tickMap(ms, now, dt, mapFlags);
     gl.render(ms.scene, ms.camera);
   }
 
-  /** Frame-time stats, the quality step-down, and the once-a-second `__cqStats` update. */
-  function afterFrame(now: number, dt: number): void {
-    if (++warm > WARMUP_FRAMES) frames.push(dt * 1000);
+  /** Records one drawn frame's cost and applies the step-down; true when the renderer handed over to flat. */
+  function measure(now: number, cost: number): boolean {
+    if (++warm > WARMUP_FRAMES) frames.push(cost);
+    if (deps.onSlow && shouldSwitchToFlat(frames, quality)) {
+      tooSlow();
+      return true;
+    }
     const q = nextQuality(frames, quality, now, lastChange);
     if (q !== quality) {
       lastChange = now;
@@ -286,6 +346,11 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
       warm = 0;
       applyQuality(q);
     }
+    return false;
+  }
+
+  /** The once-a-second `__cqStats` update. */
+  function afterFrame(now: number): void {
     if (now - statsAt >= 1000) {
       statsAt = now;
       stats.medianMs = frames.median();
@@ -302,8 +367,39 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
     if (running || lost || failed || document.hidden || (!ms && !arena)) return;
     running = true;
     last = performance.now();
-    warm = 0;
+    pending = -1;
+    // A wake from render-on-demand keeps the warm-up count and draws its first callback at once.
+    if (idle) force = true;
+    else warm = 0;
+    idle = false;
+    clearTimer();
     raf = requestAnimationFrame(frame);
+  }
+
+  /**
+   * Render-on-demand: stops issuing frames until `wake` (a state change, an effect, input, a resize). The teaser
+   * still loops its rise, so a timer wakes it for the next one.
+   */
+  function goIdle(now: number): void {
+    stopLoop();
+    pending = -1;
+    idle = true;
+    if (shown === 'teaser' && mapFlags.rise) idleTimer = setTimeout(wake, Math.max(0, teaserAt + TEASER_LOOP_MS - now) + 1);
+  }
+
+  /** Resumes frames after render-on-demand stopped them (no-op otherwise). */
+  function wake(): void {
+    if (idle && shown !== 'none') startLoop();
+  }
+
+  function clearTimer(): void {
+    if (idleTimer !== null) clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+
+  function clearIdle(): void {
+    idle = false;
+    clearTimer();
   }
 
   function stopLoop(): void {
@@ -357,6 +453,7 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
     const g = gen;
     setTimeout(() => {
       if (g === gen && arena) fn(arena, performance.now());
+      wake();
     }, ms);
   }
 
@@ -465,6 +562,7 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
     const scene = ms;
     setTimeout(() => {
       if (scene && ms === scene && shown !== 'fight') fn(scene, performance.now());
+      wake();
     }, delay);
   }
 
@@ -639,14 +737,17 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
     onEvents(state: RunState, events: readonly GameEvent[]): void {
       if (shown === 'fight') return fightEffects(events);
       if (ms) mapEffects(ms, state, events);
+      wake();
     },
     say(state: RunState, text: string): void {
       if (!ms || shown !== 'map') return;
       anchorOf(ms, state.pos, _a);
       speechBubble(overlay, text, _a.x, _a.y + 1.05, _a.z, performance.now());
+      wake();
     },
     heroAct(state: RunState, act: HeroAct): void {
       if (ms && shown === 'map') heroAct(ms, state, act);
+      wake();
     },
     pick(clientX: number, clientY: number): Pos | null {
       if (!ms || !Number.isFinite(clientX) || !Number.isFinite(clientY)) return null;
@@ -659,16 +760,21 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
     },
     hover(pos: Pos | null): void {
       if (ms) setHover(ms, pos);
+      wake();
     },
     setReduced(on: boolean): void {
       flags = motionFlags(on);
+      tickFlags();
+      wake();
     },
     stop(): void {
       shown = 'none';
       stopLoop();
+      clearIdle();
     },
     dispose(): void {
       stopLoop();
+      clearIdle();
       document.removeEventListener('visibilitychange', onVisibility);
       observer?.disconnect();
       if (lostTimer !== null) clearTimeout(lostTimer);

@@ -322,6 +322,14 @@ export function tickFx(fx: Fx3d, dt: number, camera: Camera): void {
   } else fx.shakeOff.set(0, 0, 0);
 }
 
+/** True while a particle, ring, slash, or shake is still playing (render-on-demand keeps drawing). */
+export function fxBusy(fx: Readonly<Fx3d>): boolean {
+  if (fx.live > 0 || fx.shakeAmp > 0) return true;
+  for (const g of fx.rings) if (g.active) return true;
+  for (const s of fx.slashes) if (s.active) return true;
+  return false;
+}
+
 /** Visual clock state: hit-stop freezes effects, slow motion scales them (requirements 13.1, 13.2). */
 export type VisualClock = { stopUntil: number; slowUntil: number; slowK: number };
 

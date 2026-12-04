@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { motionFlags } from '../../src/render/world/motion-flags';
+import { ambientMoves, ambientStill, motionFlags } from '../../src/render/world/motion-flags';
 
 const KEYS = [
   'cameraEase',
@@ -38,5 +38,20 @@ describe('requirement 26: world reduced-motion flags', () => {
   it('returns frozen shared objects', () => {
     expect(motionFlags(true)).toBe(motionFlags(true));
     expect(Object.isFrozen(motionFlags(false))).toBe(true);
+  });
+});
+
+describe('ambient freeze (quality potato)', () => {
+  it('turns off only the idle ambient motion', () => {
+    const f = ambientStill(motionFlags(false));
+    for (const k of ['bob', 'frames', 'flicker', 'fireflyDrift', 'fogDrift', 'petals', 'pulse'] as const) expect(f[k]).toBe(false);
+    for (const k of ['cameraEase', 'rise', 'rigs', 'hop', 'flashes', 'whiteOut', 'shake', 'hitStop', 'slowMo', 'textRise'] as const) expect(f[k]).toBe(true);
+    expect(Object.isFrozen(f)).toBe(true);
+  });
+
+  it('reports ambient motion', () => {
+    expect(ambientMoves(motionFlags(false))).toBe(true);
+    expect(ambientMoves(motionFlags(true))).toBe(false);
+    expect(ambientMoves(ambientStill(motionFlags(false)))).toBe(false);
   });
 });

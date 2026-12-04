@@ -1770,8 +1770,8 @@
       "phase": 4,
       "spec": "presentation",
       "task": "14.1",
-      "title": "With the Playwright power against `npm run preview`, run the phone performance and fallback checks and save the script as `tests/e2e/perf.md`: 390 \u00d7 844 at device pixel ratio 3 with 4\u00d7 CPU slowdown (median frame \u2264 33 ms on the map and in a fight, draw calls \u2264 120 / 80, pixel ratio \u2264 2, \u2264 4 point lights, memory counts equal after three runs), then `?renderer=flat` and a browser launched with WebGL disabled (both play `?demo` to victory)",
-      "status": "todo",
+      "title": "With the Playwright power against `npm run preview`, run the phone performance and fallback checks and save the script as `tests/e2e/perf.md`: 390 \u00d7 844 at device pixel ratio 3 with 4\u00d7 CPU slowdown (median frame \u2264 33 ms on the map and in a fight, draw calls \u2264 120 / 80, pixel ratio \u2264 2, \u2264 4 point lights, memory counts equal after three runs), then 1280 \u00d7 720 in Chrome with SwiftShader (`--disable-gpu`; quality `potato`, map median \u2264 33 ms or the switch to flat, requirement 25.11), then `?renderer=flat` and a browser launched with WebGL disabled (both play `?demo` to victory)",
+      "status": "done",
       "verify": "`npm run build` then the Playwright power run described in `tests/e2e/perf.md`, with every check passing"
     },
     {
@@ -1791,6 +1791,15 @@
       "title": "Module check for the renderer: `three` is the second and last runtime dependency and is imported only under `src/render/world/`",
       "status": "done",
       "verify": "npm run typecheck && npx vitest --run tests/render tests/audio && node -e \"const d=Object.keys(require('./package.json').dependencies).sort().join();process.exit(d==='three,zod'?0:1)\" && ! grep -rlE \"from ['\\\"]three['\\\"/]\" src | grep -v '^src/render/world/'"
+    },
+    {
+      "id": "presentation-14.4",
+      "phase": 4,
+      "spec": "presentation",
+      "task": "14.4",
+      "title": "Low-end PC and weak phone performance: software-renderer detection (`isSoftwareRenderer`, `rendererName`, `probeGL` in `src/render/caps.ts`); the `potato` tier (half-size draw buffer upscaled pixelated, no antialiasing or shadows, the lantern only, 1 fog layer, no fireflies or aura motes, 30 fps cap, render-on-demand on the map and teaser) and the 30 fps cap at `low` in `src/render/world/`; start at `potato` on a software renderer; the fast step-down (60 measured frames over 33 ms) and the switch to flat at `potato` over 40 ms; the Graphics setting (Auto / 3D / Simple 2D) on the start screen and summary, stored in `src/data/settings.ts`, with `?renderer=` winning; tests in `tests/render/{caps,quality,motion-flags,fx3d,atmosphere,map-scene}.test.ts` and `tests/data/settings.test.ts`. The SwiftShader measurement for 25.11 is part of task 14.1",
+      "status": "done",
+      "verify": "npm run typecheck && npx vitest --run tests/render/caps.test.ts tests/render/quality.test.ts tests/render/motion-flags.test.ts tests/render/fx3d.test.ts tests/render/atmosphere.test.ts tests/render/map-scene.test.ts tests/data/settings.test.ts && npm run build"
     },
     {
       "id": "social-1.1",

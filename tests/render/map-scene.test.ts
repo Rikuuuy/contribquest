@@ -7,6 +7,7 @@ import {
   buildMapScene,
   disposeMapScene,
   heroHop,
+  mapBusy,
   pickTile,
   setAspect,
   startRise,
@@ -17,7 +18,7 @@ import {
   type WorldDeps,
 } from '../../src/render/world/map-scene';
 import { slabHeight } from '../../src/render/world/math';
-import { motionFlags } from '../../src/render/world/motion-flags';
+import { ambientStill, motionFlags } from '../../src/render/world/motion-flags';
 import type { CanvasSource } from '../../src/render/world/textures';
 import { makeTestRun } from '../fixtures/run';
 
@@ -219,6 +220,36 @@ describe('requirement 19.4, 26.1: rise', () => {
     const ms = scene(makeTestRun());
     startRise(ms, 0, motionFlags(true));
     expect(ms.rise).toBeNull();
+    disposeMapScene(ms);
+  });
+});
+
+describe('render-on-demand: map activity', () => {
+  const still = ambientStill(FULL);
+
+  it('is busy with ambient motion on, idle once the scene is at rest with it frozen', () => {
+    const ms = scene(makeTestRun());
+    tickMap(ms, 5000, 0.016, still);
+    expect(mapBusy(ms, 5000, FULL)).toBe(true);
+    expect(mapBusy(ms, 5000, still)).toBe(false);
+    disposeMapScene(ms);
+  });
+
+  it('is busy during a hop and its landing squash, then idle', () => {
+    const s = makeTestRun();
+    const ms = scene(s);
+    heroHop(ms, s.pos, s.pos, 1000, still);
+    expect(mapBusy(ms, 1050, still)).toBe(true);
+    tickMap(ms, 1300, 0.016, still);
+    expect(mapBusy(ms, 1300, still)).toBe(false);
+    disposeMapScene(ms);
+  });
+
+  it('is busy during the rise', () => {
+    const ms = scene(makeTestRun());
+    startRise(ms, 0, still);
+    tickMap(ms, 10, 0.016, still);
+    expect(mapBusy(ms, 10, still)).toBe(true);
     disposeMapScene(ms);
   });
 });

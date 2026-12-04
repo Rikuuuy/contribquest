@@ -98,11 +98,15 @@ export function makeLightRig(scene: Scene, quality: Quality): LightRig {
   return rig;
 }
 
-/** Moon shadow on/off and its map size for a quality level. */
+/**
+ * Moon shadow on/off and its map size for a quality level, and the used part of the point-light pool: slots past
+ * `pointLights` are hidden, so the shaders skip them (`potato` keeps only slot 0, the lantern).
+ */
 export function setRigQuality(rig: LightRig, quality: Quality): void {
   const q = QUALITY[quality];
   rig.moon.castShadow = q.shadows;
   if (q.shadows) rig.moon.shadow.mapSize.set(q.shadowMap, q.shadowMap);
+  rig.slots.forEach((s, i) => (s.light.visible = i < q.pointLights));
 }
 
 /** Moves the moon, fill, disc, and halo with the camera aim (offsets from art-style.md). */
@@ -349,6 +353,11 @@ export function makeFogBank(map: { cols: number; rows: number; seed: number }): 
   const bank: FogBank = { root, layers, noise, maps, cols: map.cols, depth, edge: 0 };
   setFogStart(bank, map.cols);
   return bank;
+}
+
+/** Draws the first `fogLayers` layers of the bank for a quality level (one at `potato`, three otherwise). */
+export function setFogQuality(bank: FogBank, quality: Quality): void {
+  bank.layers.forEach((m, i) => (m.visible = i < QUALITY[quality].fogLayers));
 }
 
 /** Puts the bank's near edge at `col − 0.5` (the first fog column); hidden when no column is fogged. */

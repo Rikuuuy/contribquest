@@ -7,7 +7,7 @@ import { parseLaunch } from './data/launch';
 import { loadingText, loadRun, type LoadDeps, type RunData } from './data/load';
 import { clearRun, readClassWins, readRun, readTrophies, writeClassWins, writeRun, writeTrophies } from './data/runstore';
 import { cleanUsername, validateUsername } from './data/username';
-import { loadSettings, saveSettings } from './data/settings';
+import { loadSettings, saveSettings, type Graphics } from './data/settings';
 import {
   awardTrophies,
   combatKey,
@@ -36,7 +36,7 @@ import { routeView, targetFor } from './render/map/route-view';
 import { onReducedChange, REDUCED } from './render/motion';
 import { PACING, Pacer, resolvedKind } from './render/pacing';
 import { CLASS_LINES } from './render/personality';
-import { parseRendererParam, pickRenderer, probeWebGL2 } from './render/caps';
+import { allowsFlatSwitch, parseRendererParam, pickRenderer, probeGL } from './render/caps';
 import { createFlatRenderer } from './render/flat';
 import { createRenderer, type Renderer, type WorldModule } from './render/renderer';
 import { createCombatScreen } from './render/screens/combat';
@@ -332,18 +332,53 @@ function mountNext(): void {
 
   onReducedChange((on) => renderer.setReduced(on));
   showRenderer();
-  const kind = pickRenderer({ param: parseRendererParam(location.search), webgl2: probeWebGL2() });
-  if (kind === 'world')
+  const glProbe = probeGL();
+  // A software renderer also composites the page on the CPU: the fight overlay's backdrop blur alone cost about
+  // 100 ms a frame on SwiftShader at 1280x720, so style.css drops it under this class (requirement 25.11).
+  document.documentElement.classList.toggle('soft-gpu', glProbe.software);
+  const param = parseRendererParam(location.search);
+  /** Bumped by every renderer pick, so a world renderer that finishes loading after a newer pick is dropped. */
+  let pickId = 0;
+
+  /**
+   * Applies the renderer choice (requirements 24.1, 25.9): `?renderer=` wins over the Graphics setting. "Simple 2D"
+   * shows the flat renderer at once; Auto and "3D" load the world renderer in the background, and only Auto lets a
+   * too-slow world renderer hand over to flat.
+   */
+  function pickGraphics(): void {
+    const id = ++pickId;
+    const kind = pickRenderer({ param, webgl2: glProbe.webgl2, setting: settings.graphics });
+    if (kind === 'flat') {
+      if (renderer.kind !== 'flat') useRenderer(makeFlat(teaser ?? $('#map-host')));
+      return;
+    }
     void createRenderer('world', {
       host: teaser ?? $('#map-host'),
       createFlat: makeFlat,
       coarse: globalThis.matchMedia?.('(pointer: coarse)').matches ?? false,
+      software: glProbe.software,
       reduced: REDUCED,
+      flatSwitch: allowsFlatSwitch(param, settings.graphics),
       loadWorld,
       // The failed world renderer is already disposed by createRenderer.
-      onSwap: (flat) => useRenderer(flat, false),
+      onSwap: (flat) => (id === pickId ? useRenderer(flat, false) : flat.dispose()),
       onNotice: (line) => screen.notice(line),
-    }).then((r) => (r.kind === 'world' ? useRenderer(r) : r.dispose()));
+    }).then((r) => (r.kind === 'world' && id === pickId ? useRenderer(r) : r.dispose()));
+  }
+
+  /** The Graphics setting changed on the start screen or the summary: save it, show it on both, re-pick. */
+  function setGraphics(g: Graphics): void {
+    if (g === settings.graphics) return;
+    settings.graphics = g;
+    saveSettings(storage, settings);
+    refreshGraphics();
+    pickGraphics();
+  }
+
+  function refreshGraphics(): void {
+    startScreen.setGraphics(settings.graphics, param !== null);
+    summary.setGraphics(settings.graphics, param !== null);
+  }
 
   /** Shows the start screen with the trophy line and, when a valid save exists, the Continue button (15.2). */
   function showStart(error: string | null = null, demoLink = true): void {
@@ -417,6 +452,7 @@ function mountNext(): void {
     },
     onBack: leaveRun,
     onPoke: () => audio.play('wisp'),
+    onGraphics: setGraphics,
   });
 
   /**
@@ -471,6 +507,7 @@ function mountNext(): void {
       if (s.status === 'won' || s.status === 'lost') setRun(s);
       else enter(false, () => setRun(s));
     },
+    onGraphics: setGraphics,
   });
 
   /**
@@ -552,6 +589,8 @@ function mountNext(): void {
   $('#btn-again').addEventListener('click', () => enter(true, () => dispatch({ type: 'retry' })));
   $('#btn-new').addEventListener('click', leaveRun);
   const launch = parseLaunch(location.search);
+  refreshGraphics();
+  pickGraphics();
   showStart();
   if (launch.kind === 'demo') startDemo();
   else if (launch.kind === 'user') {

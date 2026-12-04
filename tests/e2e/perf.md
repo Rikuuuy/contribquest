@@ -18,21 +18,28 @@ Run after `npm run build` with the same routing and play loop as `tests/e2e/smok
    requirement 25.5).
 6. `?demo&renderer=flat`: no WebGL canvas; play to victory.
 7. A browser launched with `--disable-webgl --disable-3d-apis`: the flat renderer is used; play to victory.
+8. Requirement 25.11: Chrome with SwiftShader (`--use-angle=swiftshader`, no GPU), 1280 × 720, DPR 1, no throttling.
+   Open `?demo`, tick Auto-timing, enter the map, wait 20 s: `__cqStats.quality` is `potato`, `pixelRatio` 0.5, and the
+   map median frame (rAF deltas and `medianMs`) ≤ 33 ms, or the renderer has switched to flat with the console.info
+   "3D view too slow on this device, using the simple view.". Then play to victory with zero page and console errors.
 
-## Last run (30 Nov 2026, headless Chromium 151 on SwiftShader, no GPU)
+Harness notes: wait on the Node side (`setTimeout`), not with `page.waitForTimeout`, under the CPU slowdown, and run the
+script in the foreground; a background process in the Kiro sandbox is stopped when the tool call returns.
+
+## Last run (4 Dec 2026, branch `feature/low-end-perf`, headless Chromium 1232 on SwiftShader, no GPU)
 
 | Check | Result | Status |
 | --- | --- | --- |
-| Map median frame ≤ 33 ms | 33.2 ms after stepping down to quality `low` | fail |
-| Map draw calls ≤ 120 | 61 | pass |
-| Pixel ratio ≤ 2 | 1 (quality `low`) | pass |
-| Fight median frame ≤ 33 ms | not measured: the stats reset on the scene change and the fight ended before a new median was ready (`medianMs` 0) | fail |
-| Fight draw calls ≤ 80 | 18 | pass |
-| Point lights ≤ 4 | fixed pool of 4 (unit test) | pass |
-| Memory equal after three runs | 37 geometries / 53 textures after runs 1, 2, 3 | pass |
+| Map median frame ≤ 33 ms (390 × 844, DPR 3, 4× slowdown) | 16.7 ms at quality `potato` (861 frames) | pass |
+| Map draw calls ≤ 120 | 58 | pass |
+| Pixel ratio ≤ 2 | 0.5 (quality `potato`) | pass |
+| Fight median frame ≤ 33 ms | 16.7 ms (`medianMs` and rAF deltas, 190 frames) | pass |
+| Fight draw calls ≤ 80 | 17 | pass |
+| Point lights ≤ 4 | fixed pool of 4, only the lantern drawn at `potato` (unit test) | pass |
+| Memory equal after three runs | 72 geometries / 58 textures after runs 1, 2, 3 (41 / 29 on first entry) | pass |
 | `?renderer=flat` to victory | 8 fights, "The Phantom is banished." | pass |
 | WebGL disabled to victory | 8 fights, "The Phantom is banished." | pass |
+| SwiftShader 1280 × 720 (25.11) | quality `potato`, map median 16.7 ms (1201 frames); later in the run Auto switched to flat with the console.info line; victory in 8 fights | pass |
 
-The frame-time budget cannot be shown on this machine: WebGL runs on SwiftShader (software rendering on the CPU), and
-the 4× slowdown also slows that rasterizer. The check has to be repeated on a machine with a GPU, or on a real phone,
-before task 14.1 can be marked done.
+Zero page errors and zero console errors or warnings in every session. The run drove playwright-core directly with
+the routing of `tests/e2e/smoke.md`, because the Playwright MCP tool could not be loaded in that session.

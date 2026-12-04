@@ -1,6 +1,6 @@
 import { PerspectiveCamera } from 'three';
 import { describe, expect, it } from 'vitest';
-import { burst, clockScale, hitStop, makeFx3d, newClock, ring, setFxQuality, shake, slash, slowMo, tickFx, visualDt } from '../../src/render/world/fx3d';
+import { burst, clockScale, fxBusy, hitStop, makeFx3d, newClock, ring, setFxQuality, shake, slash, slowMo, tickFx, visualDt } from '../../src/render/world/fx3d';
 import { motionFlags } from '../../src/render/world/motion-flags';
 import { FRAME_BUDGET } from '../../src/render/world/quality';
 
@@ -102,5 +102,18 @@ describe('requirement 26.3: reduced motion', () => {
     expect(fx.shakeAmp).toBeCloseTo(0.09);
     for (let i = 0; i < 30; i++) tickFx(fx, 0.05, cam);
     expect(fx.shakeAmp).toBe(0);
+  });
+});
+
+describe('render-on-demand: effect activity', () => {
+  it('is busy while a particle, ring, or shake plays and idle once they end', () => {
+    const fx = makeFx3d(16);
+    expect(fxBusy(fx)).toBe(false);
+    burst(fx, 0, 0, 0, { n: 3, color: '#ffffff', life: 0.1 });
+    ring(fx, 0, 0, 0, { color: '#ffffff', life: 0.1 });
+    shake(fx, 5, FULL);
+    expect(fxBusy(fx)).toBe(true);
+    for (let i = 0; i < 200; i++) tickFx(fx, 0.05, cam);
+    expect(fxBusy(fx)).toBe(false);
   });
 });

@@ -61,3 +61,21 @@ const STILL = Object.freeze(Object.fromEntries(KEYS.map((k) => [k, false])) as M
 export function motionFlags(reduced: boolean): Readonly<MotionFlags> {
   return reduced ? STILL : FULL;
 }
+
+/** The idle ambient motions `ambientStill` freezes; event motion (camera ease, rise, hop, shake, text) stays. */
+const AMBIENT = ['bob', 'frames', 'flicker', 'fireflyDrift', 'fogDrift', 'petals', 'pulse'] as const satisfies readonly (keyof MotionFlags)[];
+
+/**
+ * `flags` with the idle ambient motion frozen (quality `potato`): the map then stands still between events, so
+ * render-on-demand can stop issuing frames. Returns a frozen object; call on a flags change, not per frame.
+ */
+export function ambientStill(flags: Readonly<MotionFlags>): Readonly<MotionFlags> {
+  const out = { ...flags };
+  for (const k of AMBIENT) out[k] = false;
+  return Object.freeze(out);
+}
+
+/** True when any idle ambient motion is on (the scene keeps changing without an event). */
+export function ambientMoves(flags: Readonly<MotionFlags>): boolean {
+  return AMBIENT.some((k) => flags[k]);
+}

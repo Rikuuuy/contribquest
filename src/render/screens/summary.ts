@@ -5,6 +5,7 @@
 // plays the class flourish, and hops and speaks when poked or after a choice. Every choice goes back to main.ts,
 // which dispatches and saves.
 import type { ClassId, RaceId } from '../../data/schema';
+import type { Graphics } from '../../data/settings';
 import { CLASS_INFO, classCardLine, classDiff, RACE_INFO, summaryView, type RunState } from '../../engine';
 import { $, esc, sizeCanvas } from '../dom';
 import { avgOffset, HIT_METER, offText } from '../hit-meter';
@@ -25,6 +26,8 @@ export type SummaryDeps = {
   onOffset(ms: number): void;
   /** "Use my average". */
   onCalibrate(): void;
+  /** The Graphics select changed (requirement 25.9). */
+  onGraphics?(g: Graphics): void;
   onEnter(): void;
   /** "Different username". */
   onBack(): void;
@@ -41,6 +44,8 @@ export type SummaryScreen = {
   focusChosen(group: 'race' | 'class'): void;
   /** The portrait hops and says `text` (a race or class choice, requirement 7.4). */
   react(text: string): void;
+  /** Shows the Graphics setting; `locked` disables the select because `?renderer=` decides. */
+  setGraphics(g: Graphics, locked: boolean): void;
 };
 
 export const PORTRAIT_SIZE = 170;
@@ -74,6 +79,7 @@ export function createSummaryScreen(deps: SummaryDeps, root: ParentNode = docume
   const calibText = $('#calib-note', root);
   const avatar = $<HTMLImageElement>('#sum-avatar', root);
   const portrait = $<HTMLCanvasElement>('#hero-portrait', root);
+  const gfx = root.querySelector<HTMLSelectElement>('#opt-gfx');
 
   avatar.addEventListener('error', () => {
     avatar.hidden = true;
@@ -83,6 +89,7 @@ export function createSummaryScreen(deps: SummaryDeps, root: ParentNode = docume
   assist.addEventListener('change', opts);
   offset.addEventListener('input', () => deps.onOffset(Number(offset.value)));
   calibBtn.addEventListener('click', () => deps.onCalibrate());
+  gfx?.addEventListener('change', () => deps.onGraphics?.(gfx.value as Graphics));
   $('#btn-enter', root).addEventListener('click', () => deps.onEnter());
   $('#btn-back', root).addEventListener('click', () => deps.onBack());
 
@@ -262,6 +269,12 @@ export function createSummaryScreen(deps: SummaryDeps, root: ParentNode = docume
     react(text: string): void {
       pt.hop = performance.now();
       say(text);
+    },
+    setGraphics(g: Graphics, locked: boolean): void {
+      if (!gfx) return;
+      gfx.value = g;
+      gfx.disabled = locked;
+      gfx.title = locked ? 'Set by ?renderer= in the address' : '';
     },
   };
   return screen;
