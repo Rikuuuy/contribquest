@@ -26,7 +26,9 @@ Requirements with no PRD FR ID are tagged with the PRD section they come from, f
 - **Slab (v1.6)**: the 3D box for one day tile; its height and green tint follow the day's level.
 - **Legal tile (v1.6)**: a target in the engine's `legalMoves(state)`: up to three tiles in the next column, or the boss node from the last column.
 - **Fog column (v1.6)**: a column whose tiles are not `seen` (outside the visibility window, map-generation requirement 5).
-- **Quality level (v1.6)**: `high`, `medium`, or `low`; sets pixel ratio, shadows, and particle counts (requirement 25).
+- **Quality level (v1.6)**: `high`, `medium`, `low`, or `potato`; sets pixel ratio, render scale, shadows, lights, fog layers, particle counts, and the frame cap (requirement 25).
+- **Software renderer (v1.6)**: a WebGL implementation that rasterizes on the CPU (SwiftShader, llvmpipe, softpipe, Microsoft Basic Render Driver), as Chrome uses on a PC without a usable GPU.
+- **Graphics setting (v1.6)**: Auto, 3D, or Simple 2D, chosen on the start screen or the summary and stored with the other settings (requirement 25.9).
 
 ## Requirements
 
@@ -398,15 +400,15 @@ Requirements with no PRD FR ID are tagged with the PRD section they come from, f
 
 24.5 WHILE the flat renderer is used THE SYSTEM SHALL keep every rule, screen, HUD value, sound, and timing gauge identical to the world renderer; only the drawing differs. [NFR Reliability]
 
-### Requirement 25: Phone performance budgets (v1.6)
+### Requirement 25: Phone and low-end PC performance budgets (v1.6)
 
-**User story:** As a player on a mid-range phone, I want a steady frame rate and a cool battery.
+**User story:** As a player on a mid-range phone or a PC without a GPU, I want a steady frame rate and a cool battery.
 
 #### Acceptance criteria
 
-25.1 WHEN the renderer is created THE SYSTEM SHALL set the pixel ratio to `min(devicePixelRatio, 2)`, turn antialiasing on for a fine pointer and off for a coarse pointer (pixel art needs none, and MSAA is costly on phones), and start at quality `high` on a fine pointer and `medium` on a coarse pointer. [NFR Performance]
+25.1 WHEN the renderer is created THE SYSTEM SHALL set the pixel ratio to `min(devicePixelRatio, 2)`, detect a software renderer, turn antialiasing on only for a fine pointer on a hardware renderer (pixel art needs none, and MSAA is costly on phones and CPUs), and start at quality `potato` on a software renderer, `medium` on a coarse pointer, and `high` otherwise. A renderer counts as software when its name (`UNMASKED_RENDERER_WEBGL` from `WEBGL_debug_renderer_info`, else `RENDERER`) matches `swiftshader`, `llvmpipe`, `softpipe`, `software`, `basic render driver`, or `mesa offscreen` (case-insensitive), or when a WebGL 2 context is refused with `failIfMajorPerformanceCaveat: true` but granted without it. [NFR Performance]
 
-25.2 WHILE a world scene is shown THE SYSTEM SHALL measure frame times and, when the median of the last 120 frames exceeds 22 ms, step down one quality level (`high` → `medium` → `low`) at most once every 5 s and never step back up in the session. `medium`: pixel ratio cap 1.5, 1024 px shadow map. `low`: pixel ratio 1, no shadows, half the fireflies and particles. Antialiasing stays as created (it cannot change without a new context). [NFR Performance]
+25.2 WHILE a world scene is shown THE SYSTEM SHALL measure frame times after 60 warm-up frames and step quality down, never back up in the session: when the median of the first 60 measured frames exceeds 33 ms, drop straight to `low` (or to `potato` from `low`); after that, when the median of the last 120 frames exceeds 22 ms, step down one level (`high` → `medium` → `low` → `potato`) at most once every 5 s. `high` and `medium` look as before. `medium`: pixel ratio cap 1.5, 1024 px shadow map. `low`: pixel ratio 1, no shadows, half the fireflies and particles, at most 30 frames per second. `potato`: pixel ratio 1 and a draw buffer at half the CSS size, upscaled by CSS with `image-rendering: pixelated`; no antialiasing or shadows; only the lantern of the 4 point lights; 1 fog-bank layer instead of 3; no fireflies, aura motes, or petals; half the effect pool; at most 30 frames per second; and render-on-demand (requirement 25.6). Antialiasing stays as created (it cannot change without a new context). [NFR Performance]
 
 25.3 WHILE the map is shown THE SYSTEM SHALL draw all slabs with at most one instanced mesh per day level (5 draw calls) and all gravestone decorations with one instanced mesh, keep the map frame under 120 draw calls and the arena frame under 80 (`renderer.info.render.calls`), and keep at most 4 point lights and 1 shadow-casting light. [NFR Performance]
 
@@ -414,11 +416,17 @@ Requirements with no PRD FR ID are tagged with the PRD section they come from, f
 
 25.5 WHEN a scene is left or a new run starts THE SYSTEM SHALL dispose of its geometries, materials, and textures (cached sprite textures excepted), so that `renderer.info.memory` returns to the same counts after three runs. [NFR Performance, NFR Reliability]
 
-25.6 WHILE the page is hidden, or a screen without 3D content (start without teaser, summary, results) is shown, THE SYSTEM SHALL not render 3D frames. [NFR Performance]
+25.6 WHILE the page is hidden, or a screen without 3D content (start without teaser, summary, results) is shown, THE SYSTEM SHALL not render 3D frames. WHILE the map or the teaser is shown at quality `potato` THE SYSTEM SHALL freeze the ambient animation (bob, sprite frames, flicker, firefly and fog drift, the highlight pulse) and issue no frames once nothing moves (no camera ease, rise, hop, fog-edge ease, fight effect, floating text, or speech bubble), until the next state change, event, input, resize, or the page becoming visible. Fights at `potato` keep drawing at 30 fps. [NFR Performance]
 
 25.7 WHEN the site is built THE SYSTEM SHALL put `three` in its own lazily loaded chunk of at most 180 KB gzip, and the start screen SHALL appear without waiting for it. [NFR Performance]
 
 25.8 WHILE playing on a phone-sized viewport (390 × 844 CSS px, device pixel ratio 3, 4× CPU slowdown in Chrome DevTools) THE SYSTEM SHALL keep the median frame time at or under 33 ms on the map and in the arena. [NFR Performance]
+
+25.9 WHEN the player picks Graphics on the start screen or the summary THE SYSTEM SHALL store it with the settings (`graphics`: `auto`, `world`, or `flat`; a missing or invalid value reads as `auto`) and apply it at once with the run state untouched: Auto (the default) picks the renderer per requirement 24.1 and this requirement; 3D uses the world renderer, still with the quality step-down but without the switch of requirement 25.10; Simple 2D uses the flat renderer. A `?renderer=` parameter wins over the setting for that page load, and the select is then disabled. Without WebGL 2, 3D still gives the flat renderer. [NFR Performance, FR-COM-7]
+
+25.10 WHILE Graphics is Auto and quality is `potato` THE SYSTEM SHALL, when the median of a full 120-frame window exceeds 40 ms, swap to the flat renderer for the rest of the session with the same run state, logging one `console.info` ("3D view too slow on this device, using the simple view.") and no fallback notice. [NFR Performance, NFR Reliability]
+
+25.11 WHILE playing `?demo` at 1280 × 720 in Chrome with a software renderer (SwiftShader, `--disable-gpu`) THE SYSTEM SHALL keep the median frame time at or under 33 ms on the map, or hand over to the flat renderer per requirement 25.10. [NFR Performance]
 
 ### Requirement 26: Reduced motion in the world renderer (v1.6)
 

@@ -112,6 +112,9 @@ button.ghost { background: transparent; color: var(--purple); border-color: #5d3
 #btn-qte { font-size: 13px; padding: 14px 28px; }
 .settings { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; font-size: 13.5px; color: var(--muted); }
 .settings input { accent-color: var(--purple); margin-right: 6px; }
+.gfx select { font: inherit; color: var(--text); background: #0f1320; border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; }
+.gfx select:focus-visible { outline: 3px solid var(--purple); outline-offset: 1px; }
+.gfx select:disabled { opacity: .6; }
 .calib { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .calib input[type=range] { width: 140px; margin: 0; }
 .calib b { color: var(--text); min-width: 56px; }

@@ -36,7 +36,7 @@ describe('storage', () => {
 
 describe('settings', () => {
   it('FR-COM-7: defaults when nothing is stored', () => {
-    expect(DEFAULT_SETTINGS).toEqual({ calm: false, assist: false, mute: false, heroClass: 'wanderer', heroRace: 'human' });
+    expect(DEFAULT_SETTINGS).toEqual({ calm: false, assist: false, mute: false, heroClass: 'wanderer', heroRace: 'human', graphics: 'auto' });
     expect(loadSettings(memoryStorage())).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(null)).toEqual(DEFAULT_SETTINGS);
   });
@@ -59,6 +59,15 @@ describe('settings', () => {
     expect(loadSettings(memoryStorage({ 'cq:v1:settings': '{"assist":"yes"}' }))).toEqual(DEFAULT_SETTINGS);
   });
 
+  it('presentation 25.9: the Graphics setting parses auto, world, and flat; anything else is auto', () => {
+    const load = (v: unknown) => loadSettings(memoryStorage({ 'cq:v1:settings': JSON.stringify({ graphics: v }) })).graphics;
+    expect(load('auto')).toBe('auto');
+    expect(load('world')).toBe('world');
+    expect(load('flat')).toBe('flat');
+    for (const bad of ['3d', 'FLAT', '', 1, null, true, ['flat']]) expect(load(bad)).toBe('auto');
+    expect(loadSettings(memoryStorage({ 'cq:v1:settings': JSON.stringify({ mute: true }) })).graphics).toBe('auto');
+  });
+
   it('FR-COM-7: a throwing storage returns defaults and saving does not throw', () => {
     expect(loadSettings(throwing)).toEqual(DEFAULT_SETTINGS);
     expect(() => saveSettings(throwing, DEFAULT_SETTINGS)).not.toThrow();
@@ -66,7 +75,7 @@ describe('settings', () => {
 
   it('FR-COM-7, FR-CLS-1: saving writes the whole record', () => {
     const s = memoryStorage();
-    const next: Settings = { calm: true, assist: true, mute: false, heroClass: 'mage', heroRace: 'vampire' };
+    const next: Settings = { calm: true, assist: true, mute: false, heroClass: 'mage', heroRace: 'vampire', graphics: 'flat' };
     saveSettings(s, next);
     expect(JSON.parse(s.data.get('cq:v1:settings')!)).toEqual(next);
     expect(loadSettings(s)).toEqual(next);

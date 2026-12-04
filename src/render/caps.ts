@@ -1,8 +1,10 @@
 // Renderer capabilities and the pick (v1.6, design "Renderer selection and the fallback"). Pure except
 // `probeWebGL2`, which creates and drops a test context. Imports no `three`.
+import type { Graphics } from '../data/settings';
 import type { RendererKind } from './renderer';
 
-export type Probe = { param: RendererKind | null; webgl2: boolean };
+/** `setting` is the stored Graphics setting (`auto` when absent). */
+export type Probe = { param: RendererKind | null; webgl2: boolean; setting?: Graphics };
 
 /**
  * The `?renderer=` URL parameter: `"world"` or `"flat"`, case-insensitive, first occurrence wins; anything else
@@ -13,9 +15,25 @@ export function parseRendererParam(search: string): RendererKind | null {
   return v === 'world' || v === 'flat' ? v : null;
 }
 
-/** `"flat"` when asked for or when WebGL 2 is missing (even with `?renderer=world`); otherwise `"world"`. */
+/** The renderer choice in effect: the `?renderer=` parameter wins over the Graphics setting (requirement 25.9). */
+export function graphicsChoice(param: RendererKind | null, setting: Graphics = 'auto'): Graphics {
+  return param ?? setting;
+}
+
+/**
+ * `"flat"` when asked for (`?renderer=flat`, or the "Simple 2D" setting without a parameter) or when WebGL 2 is
+ * missing (even with `?renderer=world` or "3D"); otherwise `"world"`.
+ */
 export function pickRenderer(probe: Probe): RendererKind {
-  return probe.param === 'flat' || !probe.webgl2 ? 'flat' : 'world';
+  return graphicsChoice(probe.param, probe.setting) === 'flat' || !probe.webgl2 ? 'flat' : 'world';
+}
+
+/**
+ * Whether a too-slow world renderer may hand over to the flat one (requirement 25.10): only under `auto`. "3D" and
+ * `?renderer=world` keep the 3D view and still step quality down.
+ */
+export function allowsFlatSwitch(param: RendererKind | null, setting: Graphics = 'auto'): boolean {
+  return graphicsChoice(param, setting) === 'auto';
 }
 
 /** True when a WebGL 2 context can be created; the test context is released at once. Never throws. */

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isSoftwareRenderer, parseRendererParam, pickRenderer, probeGL, probeWebGL2, rendererName } from '../../src/render/caps';
+import { allowsFlatSwitch, graphicsChoice, isSoftwareRenderer, parseRendererParam, pickRenderer, probeGL, probeWebGL2, rendererName } from '../../src/render/caps';
 import { createRenderer, FALLBACK_LINE, type Renderer, type WorldModule } from '../../src/render/renderer';
 
 describe('parseRendererParam', () => {
@@ -32,6 +32,30 @@ describe('pickRenderer', () => {
   it('gives flat for ?renderer=world without WebGL 2', () => {
     expect(pickRenderer({ param: 'world', webgl2: false })).toBe('flat');
     expect(pickRenderer({ param: 'world', webgl2: true })).toBe('world');
+  });
+  it('follows the Graphics setting unless ?renderer= is given (requirement 25.9)', () => {
+    expect(pickRenderer({ param: null, webgl2: true, setting: 'auto' })).toBe('world');
+    expect(pickRenderer({ param: null, webgl2: true, setting: 'world' })).toBe('world');
+    expect(pickRenderer({ param: null, webgl2: true, setting: 'flat' })).toBe('flat');
+    expect(pickRenderer({ param: null, webgl2: false, setting: 'world' })).toBe('flat');
+    expect(pickRenderer({ param: 'flat', webgl2: true, setting: 'world' })).toBe('flat');
+    expect(pickRenderer({ param: 'world', webgl2: true, setting: 'flat' })).toBe('world');
+  });
+});
+
+describe('graphicsChoice and allowsFlatSwitch', () => {
+  it('lets the parameter win over the setting', () => {
+    expect(graphicsChoice(null)).toBe('auto');
+    expect(graphicsChoice(null, 'flat')).toBe('flat');
+    expect(graphicsChoice('flat', 'world')).toBe('flat');
+    expect(graphicsChoice('world', 'auto')).toBe('world');
+  });
+  it('allows the switch to flat only under Auto', () => {
+    expect(allowsFlatSwitch(null)).toBe(true);
+    expect(allowsFlatSwitch(null, 'auto')).toBe(true);
+    expect(allowsFlatSwitch(null, 'world')).toBe(false);
+    expect(allowsFlatSwitch(null, 'flat')).toBe(false);
+    expect(allowsFlatSwitch('world', 'auto')).toBe(false);
   });
 });
 
@@ -234,5 +258,17 @@ describe('createRenderer', () => {
     expect(world.dispose).toHaveBeenCalledOnce();
     expect((onSwap.mock.calls[0]![0] as Renderer).kind).toBe('flat');
     expect(onNotice).not.toHaveBeenCalled();
+  });
+
+  it('passes no onSlow when the switch to flat is off ("3D" setting)', async () => {
+    let hasSlow: boolean | undefined;
+    const mod: WorldModule = {
+      createWorldRenderer: (_h, d) => {
+        hasSlow = d !== undefined && 'onSlow' in d;
+        return stub('world');
+      },
+    };
+    await createRenderer('world', { host, createFlat: () => stub('flat'), loadWorld: async () => mod, flatSwitch: false });
+    expect(hasSlow).toBe(false);
   });
 });

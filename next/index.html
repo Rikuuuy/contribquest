@@ -37,6 +37,7 @@
       <p id="start-error" class="error" hidden></p>
       <div class="row" id="continue-row" hidden style="margin-top:12px"><button type="button" id="btn-continue" class="alt">Continue run</button></div>
       <p class="fine" id="start-trophies"></p>
+      <p class="fine gfx"><label for="opt-gfx-start">Graphics</label> <select id="opt-gfx-start"><option value="auto">Auto</option><option value="world">3D</option><option value="flat">Simple 2D</option></select></p>
       <ul class="how">
         <li><b>Every day is a tile.</b> Your last 13 weeks, laid out exactly like your graph.</li>
         <li><b>Busy days fight back.</b> Monsters rise from them, labeled with the real date and count.</li>
@@ -77,6 +78,7 @@
         <div class="settings">
           <label><input type="checkbox" id="opt-calm">Calm mode: slower timing, wider windows</label>
           <label><input type="checkbox" id="opt-assist">Auto-timing: every timing press counts as Good</label>
+          <label class="gfx">Graphics <select id="opt-gfx"><option value="auto">Auto</option><option value="world">3D</option><option value="flat">Simple 2D</option></select></label>
           <span class="calib">Timing offset <input type="range" id="opt-offset" min="-150" max="150" step="5" aria-label="Timing offset in milliseconds"> <b id="opt-offset-v"></b>
           <button type="button" class="ghost sound-btn" id="btn-calib">Use my average</button> <span id="calib-note"></span></span>
         </div>

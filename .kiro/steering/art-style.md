@@ -129,8 +129,9 @@ The world renderer (`src/render/world/`, Three.js) follows the billboard sample 
 
 ### Renderer
 
-- `WebGLRenderer` (WebGL 2), output colour space sRGB, ACES filmic tone mapping at exposure 1.15 (sample). Antialiasing on for a fine pointer, off for a coarse pointer.
-- Pixel ratio `min(devicePixelRatio, 2)`; quality `medium` caps it at 1.5 and `low` at 1 (presentation requirement 25).
+- `WebGLRenderer` (WebGL 2), output colour space sRGB, ACES filmic tone mapping at exposure 1.15 (sample). Antialiasing on for a fine pointer on a hardware renderer, off for a coarse pointer or a software renderer.
+- Pixel ratio `min(devicePixelRatio, 2)`; quality `medium` caps it at 1.5 and `low` at 1 (presentation requirement 25)
+- Quality `potato` (software renderers, very slow devices) trades look for speed: the 3D canvas draws at half its CSS size and is upscaled with hard pixel edges (`image-rendering: pixelated`, which suits the pixel art), the overlay text stays sharp at full size, there are no shadows, only the hero's lantern of the 4 point lights is lit, the fog bank has 1 layer instead of 3, and fireflies, aura motes, and petals are off. On the map and teaser the ambient motion (bob, frames, flicker, drift, highlight pulse) is frozen as with reduced motion, while camera eases, the rise, hops, shake, and effects still play. `high` and `medium` look exactly as described in this section; `low` differs only by the limits above and a 30 fps cap.
 - Shadows from the moon only: PCF soft at `high` (2048 px map), PCF at `medium` (1024 px), off at `low`.
 
 ### Camera angles
@@ -168,7 +169,7 @@ Camera shake moves the camera position only, by `n / 100` units for a prototype 
 
 - **Sky and distance fog:** background and `FogExp2` colour `#140d26`; density 0.035 on the map, 0.05 in the arena (sample). Boss arena: `#0d0718`, moon halo opacity 0.8. Phase 2: fog and background ease to `#2a0d1a` over 400 ms.
 - **Fog columns (visibility window):** every slab whose tile is not `seen` keeps its shape and level tint at 45% brightness with no emissive glow and no contents. A fog bank of three stacked planes covers the fog columns: a seeded, squared value-noise texture (`#7a70a8`) at opacity 0.42, 0.30, 0.20, at heights 0.22, 0.42, 0.66 above the level-4 slab top. Vertex alpha fades the bank in over 1.8 units from its near edge and out over 1 unit at the far and side edges, so it reads as mist, not a sheet. Its near edge sits half a unit before the first fog column and moves with the window over 400 ms. Each layer has its own texture repeat and drifts along x at 0.05 units per second times 1, −0.7, and 1.6, so the layers slide past each other. The start and the boss node are never fogged.
-- **Fireflies:** one `Points` cloud, size 0.22, colour `#8dffb0`, additive, opacity 0.85, between 0.5 and 3 units above the ground (sample); 60 on the map, 50 in the arena, half at quality `low`. Each drifts on a slow sine path.
+- **Fireflies:** one `Points` cloud, size 0.22, colour `#8dffb0`, additive, opacity 0.85, between 0.5 and 3 units above the ground (sample); 60 on the map, 50 in the arena, half at quality `low`, none at `potato`. Each drifts on a slow sine path.
 - **Petals** (arena only): 40 points in `#c77dce`, falling at 0.3 units per second with a sideways sway.
 
 ### Slabs and map props

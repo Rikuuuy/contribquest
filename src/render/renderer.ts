@@ -54,6 +54,8 @@ export type CreateRendererDeps = {
   /** The WebGL renderer is a software rasterizer (`probeGL`): the world renderer starts at `potato`. */
   software?: boolean;
   reduced?: boolean;
+  /** False keeps the 3D view when even `potato` is too slow ("3D" setting, `allowsFlatSwitch`); defaults to true. */
+  flatSwitch?: boolean;
   /** Loads the world chunk; defaults to `import('./world/index')`. */
   loadWorld?: () => Promise<WorldModule>;
   /** Called when a running world renderer fails and the flat one replaces it; show it with the current state. */
@@ -97,7 +99,7 @@ export async function createRenderer(kind: RendererKind, deps: CreateRendererDep
       // The world renderer already logged the reason with its own `console.warn`.
       onFail: () => swap(true),
       // Too slow even at `potato`: the world renderer logged a `console.info`; no notice, nothing failed.
-      onSlow: () => swap(false),
+      ...(deps.flatSwitch === false ? {} : { onSlow: () => swap(false) }),
     });
     return world;
   } catch (e) {

@@ -45,12 +45,12 @@ shared by both: render/screens/* (HTML), render/hud.ts, render/qte-gauge.ts, ren
 | `src/render/palette.ts` | The colours in `art-style.md` (`LEVEL_COLORS`, `LEVEL_HI`, sprite palette keys, grade colours, star colours) |
 | `src/render/input.ts` | **v1.6:** `routeKey(key) → Branch \| null` (`"up"` for ArrowUp/W, `"ahead"` for ArrowRight/D, `"down"` for ArrowDown/S; ArrowLeft/A → `null`), `isArrowKey(key)` (for `preventDefault`), `relicKey(key) → 0 \| 1 \| 2 \| null`, `isMuteKey(e)`; pointer helpers `tileFromPoint(layout, rect, x, y)` (flat renderer). `moveKey`/`Dir` removed |
 | `src/render/map/route-view.ts` | **v1.6:** `routeView(state) → RouteView` (pure): legal targets with their branch and key label, fog-column start, boss node and shard pips, best-day position, week label; `targetFor(view, branch) → Pos \| null` |
-| `src/render/caps.ts` | **v1.6:** `parseRendererParam(search) → "world" \| "flat" \| null`, `pickRenderer(probe) → RendererKind` (pure), `probeWebGL2() → boolean` (creates and drops a test context) |
+| `src/render/caps.ts` | **v1.6:** `parseRendererParam(search) → "world" \| "flat" \| null`, `graphicsChoice(param, setting)`, `pickRenderer(probe) → RendererKind`, `allowsFlatSwitch(param, setting)`, `isSoftwareRenderer(name)` (pure); `rendererName(gl)`, `probeGL() → { webgl2, software, renderer }` and `probeWebGL2() → boolean` (create and drop test contexts) |
 | `src/render/renderer.ts` | **v1.6:** the `Renderer` interface and `createRenderer(kind, deps)`, which dynamic-imports `./world/index.ts` for `"world"` and falls back to the flat one on failure |
 | `src/render/overlay.ts` | **v1.6:** the 2D overlay canvas over the 3D canvas (floating text, speech bubble), sized with `sizeCanvas`, `pointer-events: none` |
 | `src/render/world/index.ts` | **v1.6:** `createWorldRenderer(host, deps) → Renderer`: the one `WebGLRenderer`, the frame loop, scene switching, context-loss handling |
 | `src/render/world/math.ts` | **v1.6, pure, no `three` import:** `slabHeight(level)`, `tileWorld(col, row) → [x, z]`, `bossNodeWorld(map)`, `spriteWorldSize(w, h, role)`, `followAim(pos, map)`, `overviewAim(map)`, `cameraFor(view, aim, aspect) → { pos, look, fov }`, `easeOutBack`, `riseDelay(col, row)` |
-| `src/render/world/quality.ts` | **v1.6, pure:** `QUALITY` table, `initialQuality(coarse)`, `FrameStats` ring buffer (fixed `Float32Array(120)`), `nextQuality(stats, current, now, lastChange) → Quality` |
+| `src/render/world/quality.ts` | **v1.6, pure:** `QUALITY` table, `QUALITY_ORDER`, `initialQuality(coarse, software)`, `pixelRatio`, `drawRatio`, `frameDue` (frame cap), `FrameStats` ring buffer (fixed `Float32Array(120)`), `nextQuality(stats, current, now, lastChange) → Quality`, `shouldSwitchToFlat(stats, current)` |
 | `src/render/world/textures.ts` | **v1.6:** `spriteTexture(key, canvas)` cache (`CanvasTexture`, `NearestFilter` mag and min, `generateMipmaps = false`, `SRGBColorSpace`), `glowTexture(rgba)`, `textTexture(text)` for ground labels |
 | `src/render/world/billboard.ts` | **v1.6:** `makeBillboard(texKey, role) → Billboard` (a `Group` holding one plane mesh anchored at its bottom centre), `setFacing(b, dir)` (mesh `scale.x = ±1`), `setFrame(b, texKey)`, `faceCamera(list, camera)` |
 | `src/render/world/atmosphere.ts` | **v1.6:** `makeLightRig(scene, quality)` (hemisphere, moon with shadow, fill, moon disc and halo, a pool of 4 point lights), `assignLights(rig, targets)`, `flicker(rig, t)`, `makeFireflies(n, spread, y0)`, `makeFogBank(map)`, `setFogStart(bank, col)` |
@@ -128,7 +128,7 @@ export type RouteView = {
 
 // render/caps.ts and render/renderer.ts (v1.6)
 export type RendererKind = "world" | "flat";
-export type Probe = { param: RendererKind | null; webgl2: boolean };
+export type Probe = { param: RendererKind | null; webgl2: boolean; setting?: Graphics };   // Graphics = "auto" | "world" | "flat" (data/settings.ts)
 export interface Renderer {
   kind: RendererKind;
   mount(host: HTMLElement): void;                           // moves the canvas (and overlay) into host; resizes
@@ -143,14 +143,15 @@ export interface Renderer {
 }
 
 // render/world/quality.ts (v1.6, pure)
-export type Quality = "high" | "medium" | "low";
-export const QUALITY = {
-  high:   { ratioCap: 2,   shadows: true,  shadowMap: 2048, fireflies: 1,   particles: 1 },
-  medium: { ratioCap: 1.5, shadows: true,  shadowMap: 1024, fireflies: 1,   particles: 1 },
-  low:    { ratioCap: 1,   shadows: false, shadowMap: 0,    fireflies: 0.5, particles: 0.5 },
+export type Quality = "high" | "medium" | "low" | "potato";
+export const QUALITY = {   // renderScale: draw buffer vs CSS size; fpsCap 0 = none; onDemand: no frames while still
+  high:   { ratioCap: 2,   renderScale: 1,   antialias: true,  shadows: true,  shadowMap: 2048, fireflies: 1,   particles: 1,   ambient: true,  pointLights: 4, fogLayers: 3, fpsCap: 0,  onDemand: false },
+  medium: { ratioCap: 1.5, renderScale: 1,   antialias: true,  shadows: true,  shadowMap: 1024, fireflies: 1,   particles: 1,   ambient: true,  pointLights: 4, fogLayers: 3, fpsCap: 0,  onDemand: false },
+  low:    { ratioCap: 1,   renderScale: 1,   antialias: true,  shadows: false, shadowMap: 0,    fireflies: 0.5, particles: 0.5, ambient: true,  pointLights: 4, fogLayers: 3, fpsCap: 30, onDemand: false },
+  potato: { ratioCap: 1,   renderScale: 0.5, antialias: false, shadows: false, shadowMap: 0,    fireflies: 0,   particles: 0.5, ambient: false, pointLights: 1, fogLayers: 1, fpsCap: 30, onDemand: true },
 } as const;
 export const FRAME_BUDGET = { window: 120, slowMs: 22, minGapMs: 5000, mapCalls: 120, arenaCalls: 80, pointLights: 4,
-  poolMap: 256, poolArena: 384, threeGzipKb: 180, phoneMedianMs: 33 } as const;
+  poolMap: 256, poolArena: 384, threeGzipKb: 180, phoneMedianMs: 33, fastFrames: 60, fastMs: 33, flatMs: 40 } as const;
 
 // render/personality.ts
 export type IdleState = { last: number; action: number; z: number; hop: number };
@@ -253,7 +254,9 @@ Fog columns: `fogFrom` is the first column holding an unseen tile. The world ren
 
 **Frame loop.** One `requestAnimationFrame` loop per renderer, started by `show*` and stopped by `stop()` and by `visibilitychange` to hidden. Each frame: advance the visual clock (`dt` capped at 50 ms; hit-stop and slow motion scale it), update tweens (rise, hop, camera ease, lunges), fx pool, fireflies (in-place writes to their `Float32Array`, `needsUpdate = true`), flicker, billboard facing, `renderer.render`, then the overlay canvas text pass, then `FrameStats.push(dt)` and the quality check. Tweens live in a fixed array of reusable records; nothing in the loop calls `new`, creates arrays or closures, or uses `Array.prototype.map/filter`.
 
-**Quality.** `nextQuality(stats, current, now, lastChange)` steps down one level when the median of the last 120 frame times is over 22 ms and at least 5 s passed since the last change; it never steps up. Applying a level sets the pixel ratio (`min(devicePixelRatio, ratioCap)`), the moon's `castShadow` and shadow map size (disposing the old map), and the visible counts of fireflies and the particle pool (`geometry.setDrawRange`). The first 60 frames after a scene is shown are ignored (shader compile and texture upload spikes).
+**Quality.** `initialQuality(coarse, software)` starts at `potato` on a software renderer, `medium` on a coarse pointer, else `high`; antialiasing is fixed at creation as `!coarse && !software && QUALITY[q].antialias`. `nextQuality(stats, current, now, lastChange)` has two rules and never steps up. The fast rule fires once, when exactly 60 measured frames are in and their median is over 33 ms: `high` or `medium` → `low`, `low` → `potato`, ignoring the 5 s gap (a software renderer on a big screen should not wait 15 s through three steps). The gradual rule steps down one level when the median of the last 120 frame times is over 22 ms and at least 5 s passed since the last change, down to `potato`. Applying a level sets the draw ratio (`drawRatio` = `min(devicePixelRatio, ratioCap) × renderScale`; below 1 the canvas gets `image-rendering: pixelated`, the overlay text canvas keeps the full ratio), the moon's `castShadow` and shadow map size (disposing the old map), the visible counts of fireflies and the particle pool (`geometry.setDrawRange`), the used point-light slots (`setRigQuality`, hidden slots keep the light count constant so no shader recompiles), and the drawn fog layers (`setFogQuality`). The first 60 frames after a scene is shown are ignored (shader compile and texture upload spikes).
+
+**Frame cap and render-on-demand.** At `low` and `potato` (`fpsCap` 30) a frame is skipped until `1000 / 30 − 4` ms passed since the last drawn one (`frameDue`), so a 60 Hz display draws every second callback. A drawn frame's cost is the time until the next animation frame starts (clamped to 50 ms), so the cap's own gap does not read as a slow frame. At `potato` the map and teaser tick with `ambientStill(flags)`, and after each frame the loop stops when `mapBusy` and the overlay are idle; `showMap`, `showTeaser`, `onEvents` and delayed effects, `say`, `heroAct`, `hover`, a resize, a quality change, `setReduced`, and the page becoming visible wake it with one immediate frame. Fights keep drawing at 30 fps. `shouldSwitchToFlat(stats, current)` is true at `potato` when a full 120-frame window has a median over 40 ms; the world renderer then stops, removes its canvases, logs one `console.info`, and calls `onSlow`, which `createRenderer` passes only when `allowsFlatSwitch` (Graphics Auto without `?renderer=world`).
 
 **Textures.** Sprite textures are cached by the sprite cache key (`hero:{cls}:{race}:{frame}`, `mon:{kind}:{tier}`, plus `:white|red|gold` and rig offsets) for the page session and never disposed; the set is bounded by classes × races × frames × versions (well under 16 MB of GPU memory at these sizes). All other textures (glow, labels, fog bank noise) belong to their scene and are disposed with it.
 
@@ -261,13 +264,15 @@ Fog columns: `fogFrom` is the first column holding an unseen tile. The world ren
 
 Options considered for "no WebGL": (a) a full Canvas 2D port matching the prototype pixel for pixel (lighting, drift, the 2D graveyard stage); (b) a reduced flat renderer; (c) an error screen pointing to `/prototype/`. (a) doubles Phase 3 art work for a small share of players. (c) sends players to the v1.5 rules, which no longer match the TypeScript game. **Chosen: (b).** The share card already needs a flat `drawMap` (social design), and the sprite builders are shared, so the fallback adds only the reduced stage and the highlight/boss-node drawing. Rules, HUD, sounds, gauges, and screens are identical (requirement 24.5).
 
-`pickRenderer({ param, webgl2 })` returns `"flat"` when `param` is `"flat"` or `webgl2` is false, else `"world"`. `?renderer=world` with no WebGL 2 still gives `"flat"`. `createRenderer` then tries the dynamic import and `new WebGLRenderer(...)`.
+`pickRenderer({ param, webgl2, setting })` returns `"flat"` when `graphicsChoice(param, setting)` (the parameter if present, else the Graphics setting) is `"flat"` or `webgl2` is false, else `"world"`. `?renderer=world` or 3D with no WebGL 2 still gives `"flat"`. `probeGL()` replaces `probeWebGL2()` at boot: it asks for a WebGL 2 context with `failIfMajorPerformanceCaveat: true` first (one context on a normal GPU), falls back to a plain one, and reads the renderer name for `isSoftwareRenderer`. `createRenderer` then tries the dynamic import and `new WebGLRenderer(...)`. When the player changes Graphics, `main.ts` saves it and picks again: Simple 2D swaps to a new flat renderer at once; Auto and 3D load a new world renderer and swap when it is ready. A pick counter drops a world renderer that finishes loading after a newer pick.
 
 ## Error handling (v1.6 renderer)
 
 | Operation | Failure | Recoverable? | Result for the caller | Logged |
 | --- | --- | --- | --- | --- |
-| `probeWebGL2()` | `getContext("webgl2")` returns `null` or throws | Yes | `false`; flat renderer | No (normal case on some devices) |
+| `probeGL()` / `probeWebGL2()` | `getContext("webgl2")` returns `null` or throws | Yes | `webgl2: false`; flat renderer | No (normal case on some devices) |
+| `rendererName(gl)` | `WEBGL_debug_renderer_info` missing or masked, `getParameter` throws | Yes | `''` (or `RENDERER`); only the performance-caveat probe decides `software` | No |
+| World renderer too slow at `potato` | median > 40 ms over a full window, Graphics Auto | Yes | flat renderer for the session, same `state`, no notice | `console.info` once |
 | `import("./world/index.ts")` | network error, chunk 404 after a deploy | Yes | `createRenderer` resolves with the flat renderer; log line "3D view unavailable, using the simple view." | `console.warn` once, with the error message |
 | `new WebGLRenderer()` | throws (blocklisted GPU, too many contexts) | Yes | same as above | `console.warn` once |
 | `webglcontextlost` | GPU reset, tab backgrounded on iOS | Yes | `preventDefault()`; frames stop; if `webglcontextrestored` comes within 3 s, rebuild the current scene's GPU resources and continue; else `main.ts` swaps to the flat renderer with the same `state` | `console.warn` on loss and on the swap |
@@ -282,7 +287,9 @@ No renderer failure ever changes `RunState`, loses the save, or blocks input: `m
 
 | Input | Required | Type and limits | On invalid |
 | --- | --- | --- | --- |
-| `?renderer=` URL parameter | Optional | `"world"` or `"flat"`, case-insensitive; first occurrence wins | Ignored (treated as absent); no error shown |
+| `?renderer=` URL parameter | Optional | `"world"` or `"flat"`, case-insensitive; first occurrence wins; wins over the Graphics setting | Ignored (treated as absent); no error shown |
+| `graphics` in stored settings | Optional | `"auto"`, `"world"`, or `"flat"` (`GraphicsSchema`) | `"auto"` |
+| WebGL renderer name | Optional | any string from `UNMASKED_RENDERER_WEBGL` or `RENDERER`; may be empty or masked | Treated as hardware unless the performance-caveat probe says otherwise |
 | `devicePixelRatio` | Always present | number; used as `min(dpr, ratioCap)`; values ≤ 0 or `NaN` treated as 1 | Clamped |
 | Host element size | Required | width and height ≥ 1 CSS px after layout | Skip the resize and render at the last size; a `ResizeObserver` retries |
 | Pointer coordinates | Required for `pick` | finite numbers inside the canvas rect | `null` |
@@ -313,9 +320,10 @@ Vitest runs in Node with no DOM library (adding jsdom would be a new dependency;
 | --- | --- |
 | `tests/render/input.test.ts` | **v1.6:** `routeKey` for Up/W, Right/D, Down/S (any case), `null` for Left/A, F, Escape; `isArrowKey`; relic keys, M outside inputs only, `tileFromPoint` with a scaled canvas |
 | `tests/render/route-view.test.ts` | **v1.6:** on the demo run: start gives three targets in column 1 with branches up/ahead/down and keys W/D/S; column 12 row 4 gives the single fallback target (13, 1) with `single` and every branch mapping to it; column 13 gives the boss node only, labelled Boss; no targets during a fight, a relic offer, or after the run; targets deep-equal `legalMoves` for 200 random legal walks; `fogFrom` is 3 at the start and 4 with Code Review; `bestDay` (col 11, row 2 on the demo) and `null` on the all-empty fixture; the four boss and week strings |
-| `tests/render/caps.test.ts` | **v1.6:** `parseRendererParam` (`world`, `FLAT`, absent, junk, repeated); `pickRenderer` for all four probe combinations |
+| `tests/render/caps.test.ts` | **v1.6:** `parseRendererParam` (`world`, `FLAT`, absent, junk, repeated); `pickRenderer` for all four probe combinations and with the Graphics setting; `graphicsChoice` and `allowsFlatSwitch`; `isSoftwareRenderer`, `rendererName`, `probeGL`; `createRenderer` passing `software` and omitting `onSlow` for 3D |
+| `tests/data/settings.test.ts` | **v1.6:** the `graphics` field parses `auto`, `world`, `flat`; anything else reads as `auto` |
 | `tests/render/world-math.test.ts` | **v1.6:** `slabHeight` 0.18–0.66 for levels 0–4; `tileWorld` spacing 1 and row 0 farthest; `bossNodeWorld` one unit right of the last column; `spriteWorldSize` square pixels for every role; `cameraFor` map at 16:9 and battle at 8:3 equal the `art-style.md` values, and the map camera at 390/844 keeps columns c … c + 2 and rows 0–6 inside the view frustum; the overview camera keeps every slab and the boss node in view at 16:9 and 390/844; `riseDelay` |
-| `tests/render/quality.test.ts` | **v1.6:** `initialQuality`; no change before 120 samples or within 5 s; one step down when the median is 23 ms; none at 22 ms; never below `low`; never up |
+| `tests/render/quality.test.ts` | **v1.6:** the tier table (high and medium unchanged, `potato` values); `initialQuality` (software, coarse, fine); the fast step-down at 60 measured frames over 33 ms; no gradual change before 120 samples or within 5 s; one step down when the median is 23 ms; none at 22 ms; never below `potato`; never up; `shouldSwitchToFlat`; `drawRatio` and `frameDue` |
 | `tests/render/billboard.test.ts` | **v1.6:** `spriteTexture` sets `NearestFilter` mag and min, no mipmaps, sRGB, and returns the same texture for the same key; `makeBillboard` plane size `(w + 2) × px` by `(h + 2) × px` with the bottom at y = 0; `setFacing` flips `scale.x` only |
 | `tests/render/motion-flags.test.ts` | **v1.6:** every flag true without reduced motion and false with it |
 | `tests/render/atmosphere.test.ts` | **v1.6:** the rig has 1 hemisphere, 2 directional (moon casts shadows at `high`/`medium` only), and exactly 4 point lights in every state; `assignLights` gives the hero lantern, the boss node, and the two nearest seen unresolved chests or wisps, with unused lights at intensity 0; fog densities 0.035 / 0.05; firefly draw range 60 / 30 at `high` / `low`; `setFogStart` puts the bank's near edge at `col − 0.5` |
