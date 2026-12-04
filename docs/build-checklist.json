@@ -1771,7 +1771,7 @@
       "spec": "presentation",
       "task": "14.1",
       "title": "With the Playwright power against `npm run preview`, run the phone performance and fallback checks and save the script as `tests/e2e/perf.md`: 390 \u00d7 844 at device pixel ratio 3 with 4\u00d7 CPU slowdown (median frame \u2264 33 ms on the map and in a fight, draw calls \u2264 120 / 80, pixel ratio \u2264 2, \u2264 4 point lights, memory counts equal after three runs), then 1280 \u00d7 720 in Chrome with SwiftShader (`--disable-gpu`; quality `potato`, map median \u2264 33 ms or the switch to flat, requirement 25.11), then `?renderer=flat` and a browser launched with WebGL disabled (both play `?demo` to victory)",
-      "status": "todo",
+      "status": "done",
       "verify": "`npm run build` then the Playwright power run described in `tests/e2e/perf.md`, with every check passing"
     },
     {

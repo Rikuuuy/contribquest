@@ -156,6 +156,25 @@ Wanderer grade policies on the demo graph (route target: 6–10 fights, the boss
 - **Commits / PRs:** branch `feature/render-c-screens` from `e69bdbe`, 21 commits (`ce2d341` … this entry); PR *Add the start, summary, relic, and results screens, saves, and the flat renderer*.
 - **Notes:** the browser run found one bug: the teaser canvas stretched its host to twice its 16:7 height, pushing the username form below a 720 px viewport; fixed in CSS. The debug panels are gone. "Copy challenge link" and "Save share card" are visible on the results screen but do nothing until the social spec. The root `/contribquest/` still redirects to the prototype; the cutover is a separate run.
 
+## Fri 4 Dec 2026: low-end PC run, the 3D build light enough for PCs without a GPU
+
+- **Kiro client:** Kiro Web, workflow run (five sequential subagent steps: the baseline measurement on main; software-renderer detection and the `potato` tier; the render reductions; the Graphics setting and the docs; then the after measurement, the browser checks, and the final gate).
+- **Specs and tasks:** presentation 14.4 and 14.1 done (see docs/build-checklist.json). 14.1 passes for the first time: every check in `tests/e2e/perf.md`, including the new SwiftShader step for requirement 25.11, passed on the sandbox's SwiftShader renderer.
+- **Hooks and agents:** none fired. The final gate ran `npm run typecheck && npm test && npm run build` (841 of 841 tests in 74 files) and the 110 unique command `verify`s of the 196 done items in all phases; all passed. The three manual verifies: `docs/look.md` has no unticked row, `tests/e2e/perf.md` passed in full, and `tests/e2e/smoke.md` was not re-run in full (the browser runs covered `?demo` to victory and to game over, `?renderer=flat`, and WebGL disabled, not the live-API and reload steps).
+- **Commits / PRs:** branch `feature/low-end-perf` from `85137ba`, 5 commits (`6417339` … this entry); PR *Make the 3D build light enough for PCs without a GPU*.
+- **Notes:** renderer string in both viewports `ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)`; detected as software, so both start at `potato` (pixel ratio 0.5). Same probe before and after (`/projects/sandbox/preview-next/perf-probe.js`, playwright-core with the brief's routing, no CPU throttling, Auto-timing on). Frame time is the delta between the probe's own rAF callbacks; on the idle map at `potato` the 3D view issues no frames at all, so 16.7 ms there is the page's display rate. CPU cores = all Chrome processes per wall second (8-core sandbox).
+
+  | Viewport | Scene | Median ms before → after | p95 ms | Max ms | CPU cores | Quality |
+  |---|---|---|---|---|---|---|
+  | 1280×720 | map idle | 99.9 → 16.7 | 100.1 → 16.8 | 100.1 → 16.8 | 7.5 → 1.2 | high → potato |
+  | 1280×720 | map moving | 100.1 → 33.3 | 383.3 → 50.0 | 766.6 → 250.0 | 6.1 → 5.9 | high → potato |
+  | 1280×720 | fight | 233.4 → 33.3 | 600.0 → 83.4 | 600.0 → 350.0 | 6.3 → 6.0 | high → potato |
+  | 390×844 | map idle | 33.4 → 16.7 | 66.6 → 16.8 | 250.0 → 16.8 | 7.1 → 0.5 | medium/low → potato |
+  | 390×844 | map moving | 33.3 → 16.7 | 100.1 → 16.8 | 566.6 → 483.3 | 5.6 → 4.1 | low → potato |
+  | 390×844 | fight | 66.6 → 16.7 | 133.3 → 16.8 | 250.0 → 66.7 | 6.8 → 5.9 | low → potato |
+
+  The browser step found one more cost: the fight overlay's full-screen `backdrop-filter: blur(2px)` cost about 100 ms a frame on SwiftShader at 1280×720 (steady fight median 116.7 ms with it, 16.7 ms without). A software renderer now sets a `soft-gpu` class that drops the blur. In a full SwiftShader play-through at 1280×720, Auto still switched to the flat view once, during a fight, with the planned console.info line. Zero page errors and zero console errors or warnings in every session; the QTE gauge showed and the demo was won in both viewports. Screenshots at `potato`: `/projects/sandbox/preview-next/perf-map.png`, `perf-fight.png`; the pixel art stays readable. Background processes in the sandbox stop when the tool call returns, which at first looked like page hangs; the 14.1 harness has to run in the foreground.
+
 <!--
 Template for future days. Copy the block below, newest day last.
 
