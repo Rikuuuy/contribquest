@@ -333,6 +333,9 @@ function mountNext(): void {
   onReducedChange((on) => renderer.setReduced(on));
   showRenderer();
   const glProbe = probeGL();
+  // A software renderer also composites the page on the CPU: the fight overlay's backdrop blur alone cost about
+  // 100 ms a frame on SwiftShader at 1280x720, so style.css drops it under this class (requirement 25.11).
+  document.documentElement.classList.toggle('soft-gpu', glProbe.software);
   const param = parseRendererParam(location.search);
   /** Bumped by every renderer pick, so a world renderer that finishes loading after a newer pick is dropped. */
   let pickId = 0;
