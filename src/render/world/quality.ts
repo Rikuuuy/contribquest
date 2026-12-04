@@ -53,6 +53,20 @@ export function pixelRatio(dpr: number, quality: Quality): number {
   return Math.min(d, QUALITY[quality].ratioCap);
 }
 
+/** The draw-buffer ratio, `pixelRatio × renderScale`: 0.5 at `potato`, so the buffer is half the CSS size and CSS upscales it. */
+export function drawRatio(dpr: number, quality: Quality): number {
+  return pixelRatio(dpr, quality) * QUALITY[quality].renderScale;
+}
+
+/** Slack under the capped frame interval, so a 60 Hz display lands on every second callback at a 30 fps cap. */
+export const CAP_SLACK_MS = 4;
+
+/** True when a frame is due at `now` (ms) after the last drawn frame at `last` under the level's `fpsCap`. */
+export function frameDue(now: number, last: number, quality: Quality): boolean {
+  const cap = QUALITY[quality].fpsCap;
+  return cap <= 0 || now - last >= 1000 / cap - CAP_SLACK_MS;
+}
+
 /** A fixed ring buffer of the last 120 frame times in ms. Once full, `median` sorts a preallocated copy (no allocation). */
 export class FrameStats {
   readonly times = new Float32Array(FRAME_BUDGET.window);

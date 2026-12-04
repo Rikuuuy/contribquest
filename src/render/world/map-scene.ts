@@ -43,10 +43,10 @@ import { fnv1a, parseDate, type DayTile, type GameMap, type Pos } from '../../ma
 import { MONTHS } from '../../mapgen/dates';
 import type { RouteTarget, RouteView } from '../map/route-view';
 import { HERO_FRAMES, heroFrame, type FrameOpts, type HeroFrame } from '../sprites/hero';
-import { applySky, assignLights, driftFireflies, driftFog, flicker, makeFireflies, makeFogBank, makeLightRig, placeRig, setFogStart, type Fireflies, type FogBank, type LightItem, type LightRig } from './atmosphere';
+import { applySky, assignLights, driftFireflies, driftFog, flicker, makeFireflies, makeFogBank, makeLightRig, placeRig, setFogQuality, setFogStart, type Fireflies, type FogBank, type LightItem, type LightRig } from './atmosphere';
 import { faceCamera, makeBillboard, setFacing, setFrame, type Billboard } from './billboard';
 import { disposeTree } from './dispose';
-import { makeFx3d, tickFx, type Fx3d } from './fx3d';
+import { fxBusy, makeFx3d, tickFx, type Fx3d } from './fx3d';
 import {
   bossNodeWorld,
   cameraFor,
@@ -63,8 +63,8 @@ import {
   type SpriteRole,
   type Vec3,
 } from './math';
-import type { MotionFlags } from './motion-flags';
-import { FRAME_BUDGET, type Quality } from './quality';
+import { ambientMoves, type MotionFlags } from './motion-flags';
+import { FRAME_BUDGET, QUALITY, type Quality } from './quality';
 import { cachedTexture, glowTexture, spriteTexture, textTexture, type CanvasSource } from './textures';
 
 /** Canvas sources for the scene builders; Node tests pass `{ width, height }` stubs. */
@@ -428,6 +428,8 @@ export function buildMapScene(map: GameMap, deps: WorldDeps, quality: Quality, a
   const fireflies = makeFireflies(60, map.cols + 2, 0.5, quality, map.seed);
   fireflies.points.position.set((map.cols - 1) / 2, 0, (map.rows - 1) / 2);
   const fog = makeFogBank(map);
+  setFogQuality(fog, quality);
+  aura.visible = QUALITY[quality].ambient;
   scene.add(fireflies.points, fog.root);
 
   const camera = new PerspectiveCamera(40, aspect, 0.1, 200);
@@ -865,6 +867,18 @@ export function tickMap(ms: MapScene, now: number, dt: number, flags: Readonly<M
   driftFireflies(ms.fireflies, t, flags.fireflyDrift);
 
   faceCamera(ms.billboards, ms.camera);
+}
+
+/**
+ * True while the map scene still changes on its own after `tickMap(ms, now, …, flags)`: the rise, a hop or landing
+ * squash, a camera or fog-edge ease, a map effect, or any ambient motion in `flags`. Render-on-demand stops issuing
+ * frames once this is false.
+ */
+export function mapBusy(ms: MapScene, now: number, flags: Readonly<MotionFlags>): boolean {
+  if (ambientMoves(flags) || ms.rise || ms.hop.active || fxBusy(ms.fx)) return true;
+  if (flags.hop && now < ms.hop.landAt + SQUASH_MS) return true;
+  if (ms.cam.start > -Infinity && now < ms.cam.start + ms.cam.dur) return true;
+  return flags.cameraEase && ms.fogTween.start > -Infinity && now < ms.fogTween.start + FOG_EDGE_MS;
 }
 
 /** The tile (or the boss node) under normalised device coordinates, by raycast against slabs and the altar. */

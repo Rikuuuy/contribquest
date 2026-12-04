@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FRAME_BUDGET, FrameStats, initialQuality, nextQuality, pixelRatio, QUALITY, QUALITY_ORDER, shouldSwitchToFlat, type Quality } from '../../src/render/world/quality';
+import { CAP_SLACK_MS, drawRatio, FRAME_BUDGET, frameDue, FrameStats, initialQuality, nextQuality, pixelRatio, QUALITY, QUALITY_ORDER, shouldSwitchToFlat, type Quality } from '../../src/render/world/quality';
 
 /** A full window of `n` samples at `ms` each. */
 function filled(ms: number, n: number = FRAME_BUDGET.window): FrameStats {
@@ -147,5 +147,27 @@ describe('flat switch', () => {
     expect(shouldSwitchToFlat(filled(40), 'potato')).toBe(false);
     expect(shouldSwitchToFlat(filled(80, FRAME_BUDGET.window - 1), 'potato')).toBe(false);
     for (const q of ['high', 'medium', 'low'] as const) expect(shouldSwitchToFlat(filled(80), q)).toBe(false);
+  });
+});
+
+describe('render scale and frame cap', () => {
+  it('draws potato at half the capped ratio and the others at the full ratio', () => {
+    expect(drawRatio(2, 'potato')).toBe(0.5);
+    expect(drawRatio(1, 'potato')).toBe(0.5);
+    expect(drawRatio(3, 'high')).toBe(2);
+    expect(drawRatio(3, 'medium')).toBe(1.5);
+    expect(drawRatio(3, 'low')).toBe(1);
+  });
+
+  it('draws every callback at high and medium', () => {
+    for (const q of ['high', 'medium'] as const) expect(frameDue(1, 0, q)).toBe(true);
+  });
+
+  it('caps low and potato at 30 fps, every second callback on a 60 Hz display', () => {
+    for (const q of ['low', 'potato'] as const) {
+      expect(frameDue(1000 / 60, 0, q)).toBe(false);
+      expect(frameDue(1000 / 30 - CAP_SLACK_MS, 0, q)).toBe(true);
+      expect(frameDue((2 * 1000) / 60 - 0.5, 0, q)).toBe(true);
+    }
   });
 });
