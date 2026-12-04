@@ -48,14 +48,18 @@ import {
   type WorldDeps,
 } from './map-scene';
 import { motionFlags, type MotionFlags } from './motion-flags';
-import { FrameStats, initialQuality, nextQuality, pixelRatio, QUALITY, WARMUP_FRAMES, type Quality } from './quality';
+import { FrameStats, initialQuality, nextQuality, pixelRatio, QUALITY, shouldSwitchToFlat, WARMUP_FRAMES, type Quality } from './quality';
 
 export type WorldRendererDeps = Partial<WorldDeps> & {
   /** Coarse pointer (phones): antialiasing off and quality `medium` (requirement 25.1). */
   coarse?: boolean;
+  /** Software rasterizer (SwiftShader, llvmpipe): antialiasing off and quality `potato` (requirement 25.1). */
+  software?: boolean;
   reduced?: boolean;
   /** Called once when the renderer cannot continue (context lost for 3 s, repeated frame errors). */
   onFail?: (reason: string) => void;
+  /** Called once when frames stay over 40 ms at `potato`; the caller swaps to the flat renderer for the session. */
+  onSlow?: () => void;
 };
 
 /** Visual numbers for the perf checks, written into the same object once per second. Never game state. */
@@ -149,16 +153,18 @@ const mapKey = (m: GameMap) => `${m.seed}:${m.tiles[0]?.day.date ?? ''}:${m.cols
  */
 export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps = {}): Renderer {
   const coarse = deps.coarse ?? false;
+  const software = deps.software ?? false;
   const world: WorldDeps = { spriteCanvas: deps.spriteCanvas ?? spriteCanvasFor, textCanvas: deps.textCanvas ?? textCanvasFor };
   const canvas = document.createElement('canvas');
   canvas.className = 'world';
-  const gl = new WebGLRenderer({ canvas, antialias: !coarse, powerPreference: 'high-performance' });
+  let quality: Quality = initialQuality(coarse, software);
+  // Antialiasing is fixed at creation: off on phones, software rasterizers, and a `potato` start.
+  const gl = new WebGLRenderer({ canvas, antialias: !coarse && !software && QUALITY[quality].antialias, powerPreference: 'high-performance' });
   gl.outputColorSpace = SRGBColorSpace;
   gl.toneMapping = ACESFilmicToneMapping;
   gl.toneMappingExposure = 1.15;
   gl.shadowMap.type = PCFShadowMap;
 
-  let quality: Quality = initialQuality(coarse);
   let flags: Readonly<MotionFlags> = motionFlags(deps.reduced ?? false);
   let ms: MapScene | null = null;
   let msKey = '';
@@ -205,6 +211,17 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
     overlay.canvas.remove();
     console.warn(`3D view unavailable (${reason}), using the simple view.`);
     deps.onFail?.(reason);
+  };
+
+  /** Hands over to the flat renderer for the session when even `potato` is too slow (not a failure). */
+  const tooSlow = () => {
+    if (failed) return;
+    failed = true;
+    stopLoop();
+    canvas.remove();
+    overlay.canvas.remove();
+    console.info('3D view too slow on this device, using the simple view.');
+    deps.onSlow?.();
   };
 
   function applyQuality(q: Quality): void {
@@ -279,6 +296,7 @@ export function createWorldRenderer(host: HTMLElement, deps: WorldRendererDeps =
   /** Frame-time stats, the quality step-down, and the once-a-second `__cqStats` update. */
   function afterFrame(now: number, dt: number): void {
     if (++warm > WARMUP_FRAMES) frames.push(dt * 1000);
+    if (deps.onSlow && shouldSwitchToFlat(frames, quality)) return tooSlow();
     const q = nextQuality(frames, quality, now, lastChange);
     if (q !== quality) {
       lastChange = now;

@@ -51,6 +51,8 @@ export type CreateRendererDeps = {
   /** Makes the flat renderer (task 13.2); injected so this module never loads it twice or in tests. */
   createFlat: (host: HTMLElement) => Renderer;
   coarse?: boolean;
+  /** The WebGL renderer is a software rasterizer (`probeGL`): the world renderer starts at `potato`. */
+  software?: boolean;
   reduced?: boolean;
   /** Loads the world chunk; defaults to `import('./world/index')`. */
   loadWorld?: () => Promise<WorldModule>;
@@ -76,22 +78,26 @@ export async function createRenderer(kind: RendererKind, deps: CreateRendererDep
     deps.onNotice?.(FALLBACK_LINE);
   };
   let world: Renderer | null = null;
+  const swap = (withNotice: boolean) => {
+    const flat = deps.createFlat(deps.host);
+    try {
+      world?.dispose();
+    } catch {
+      // A failed GL renderer may throw on dispose; the flat renderer takes over either way.
+    }
+    if (withNotice) notice();
+    deps.onSwap?.(flat);
+  };
   try {
     const mod = await (deps.loadWorld ?? defaultLoadWorld)();
     world = mod.createWorldRenderer(deps.host, {
       coarse: deps.coarse ?? false,
+      software: deps.software ?? false,
       reduced: deps.reduced ?? false,
       // The world renderer already logged the reason with its own `console.warn`.
-      onFail: () => {
-        const flat = deps.createFlat(deps.host);
-        try {
-          world?.dispose();
-        } catch {
-          // A failed GL renderer may throw on dispose; the flat renderer takes over either way.
-        }
-        notice();
-        deps.onSwap?.(flat);
-      },
+      onFail: () => swap(true),
+      // Too slow even at `potato`: the world renderer logged a `console.info`; no notice, nothing failed.
+      onSlow: () => swap(false),
     });
     return world;
   } catch (e) {

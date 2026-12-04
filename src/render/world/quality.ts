@@ -1,13 +1,24 @@
 // Quality levels and the frame-time step-down for the world renderer (v1.6, pure; requirement 25). No `three`
 // import, so it is unit tested in Node.
 
-export type Quality = 'high' | 'medium' | 'low';
+export type Quality = 'high' | 'medium' | 'low' | 'potato';
 
+/** Quality levels from best to worst; the step-down only moves right. */
+export const QUALITY_ORDER: readonly Quality[] = ['high', 'medium', 'low', 'potato'];
+
+/**
+ * Per-level settings. `renderScale` scales the draw buffer against the CSS size (CSS upscales it, pixelated);
+ * `antialias` only counts at renderer creation; `pointLights` is the used part of the light pool (1 = the lantern);
+ * `fogLayers` is the number of fog-bank layers drawn; `ambient` turns the hero aura motes and other idle particles
+ * on; `fpsCap` limits frames per second (0 = every animation frame); `onDemand` stops frames while nothing moves.
+ * `potato` is for software renderers (SwiftShader, llvmpipe) and very slow devices.
+ */
 export const QUALITY = {
-  high: { ratioCap: 2, shadows: true, shadowMap: 2048, fireflies: 1, particles: 1 },
-  medium: { ratioCap: 1.5, shadows: true, shadowMap: 1024, fireflies: 1, particles: 1 },
-  low: { ratioCap: 1, shadows: false, shadowMap: 0, fireflies: 0.5, particles: 0.5 },
-} as const;
+  high: { ratioCap: 2, renderScale: 1, antialias: true, shadows: true, shadowMap: 2048, fireflies: 1, particles: 1, ambient: true, pointLights: 4, fogLayers: 3, fpsCap: 0, onDemand: false },
+  medium: { ratioCap: 1.5, renderScale: 1, antialias: true, shadows: true, shadowMap: 1024, fireflies: 1, particles: 1, ambient: true, pointLights: 4, fogLayers: 3, fpsCap: 0, onDemand: false },
+  low: { ratioCap: 1, renderScale: 1, antialias: true, shadows: false, shadowMap: 0, fireflies: 0.5, particles: 0.5, ambient: true, pointLights: 4, fogLayers: 3, fpsCap: 30, onDemand: false },
+  potato: { ratioCap: 1, renderScale: 0.5, antialias: false, shadows: false, shadowMap: 0, fireflies: 0, particles: 0.5, ambient: false, pointLights: 1, fogLayers: 1, fpsCap: 30, onDemand: true },
+} as const satisfies Record<Quality, unknown>;
 
 export const FRAME_BUDGET = {
   window: 120,
@@ -20,14 +31,20 @@ export const FRAME_BUDGET = {
   poolArena: 384,
   threeGzipKb: 180,
   phoneMedianMs: 33,
+  /** Measured frames (after the warm-up) for the fast step-down check. */
+  fastFrames: 60,
+  /** Median over `fastFrames` above which quality drops straight to `low` (or `potato` from `low`). */
+  fastMs: 33,
+  /** Median over a full window at `potato` above which the session switches to the flat renderer. */
+  flatMs: 40,
 } as const;
 
 /** Frames ignored after a scene is shown (shader compile and texture upload spikes). */
 export const WARMUP_FRAMES = 60;
 
-/** `high` on a fine pointer, `medium` on a coarse one (requirement 25.1). */
-export function initialQuality(coarse: boolean): Quality {
-  return coarse ? 'medium' : 'high';
+/** `potato` on a software renderer, else `medium` on a coarse pointer and `high` on a fine one (requirement 25.1). */
+export function initialQuality(coarse: boolean, software = false): Quality {
+  return software ? 'potato' : coarse ? 'medium' : 'high';
 }
 
 /** `min(devicePixelRatio, ratioCap)`; a ratio ≤ 0 or NaN counts as 1. */
@@ -67,14 +84,23 @@ export class FrameStats {
   }
 }
 
-const DOWN: Readonly<Record<Quality, Quality>> = { high: 'medium', medium: 'low', low: 'low' };
+const DOWN: Readonly<Record<Quality, Quality>> = { high: 'medium', medium: 'low', low: 'potato', potato: 'potato' };
+const FAST_DOWN: Readonly<Record<Quality, Quality>> = { high: 'low', medium: 'low', low: 'potato', potato: 'potato' };
 
 /**
- * One step down when the window is full, its median is over 22 ms, and at least 5 s passed since the last change;
- * otherwise `current`. Never steps up (requirement 25.2).
+ * The quality for the next frame (requirement 25.2). Fast rule: when exactly the first 60 measured frames after a
+ * reset are in and their median is over 33 ms, drop straight to `low` (`potato` from `low`), without the 5 s gap.
+ * Gradual rule: one step down when the window is full, its median is over 22 ms, and at least 5 s passed since the
+ * last change. Otherwise `current`; never steps up and never goes below `potato`.
  */
 export function nextQuality(stats: FrameStats, current: Quality, now: number, lastChange: number): Quality {
+  if (stats.count === FRAME_BUDGET.fastFrames && stats.median() > FRAME_BUDGET.fastMs) return FAST_DOWN[current];
   if (stats.count < FRAME_BUDGET.window) return current;
   if (now - lastChange < FRAME_BUDGET.minGapMs) return current;
   return stats.median() > FRAME_BUDGET.slowMs ? DOWN[current] : current;
+}
+
+/** True when `potato` still has a median over 40 ms across a full window: use the flat renderer for the session. */
+export function shouldSwitchToFlat(stats: FrameStats, current: Quality): boolean {
+  return current === 'potato' && stats.count >= FRAME_BUDGET.window && stats.median() > FRAME_BUDGET.flatMs;
 }

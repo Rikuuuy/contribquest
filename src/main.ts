@@ -36,7 +36,7 @@ import { routeView, targetFor } from './render/map/route-view';
 import { onReducedChange, REDUCED } from './render/motion';
 import { PACING, Pacer, resolvedKind } from './render/pacing';
 import { CLASS_LINES } from './render/personality';
-import { parseRendererParam, pickRenderer, probeWebGL2 } from './render/caps';
+import { parseRendererParam, pickRenderer, probeGL } from './render/caps';
 import { createFlatRenderer } from './render/flat';
 import { createRenderer, type Renderer, type WorldModule } from './render/renderer';
 import { createCombatScreen } from './render/screens/combat';
@@ -332,12 +332,14 @@ function mountNext(): void {
 
   onReducedChange((on) => renderer.setReduced(on));
   showRenderer();
-  const kind = pickRenderer({ param: parseRendererParam(location.search), webgl2: probeWebGL2() });
+  const glProbe = probeGL();
+  const kind = pickRenderer({ param: parseRendererParam(location.search), webgl2: glProbe.webgl2 });
   if (kind === 'world')
     void createRenderer('world', {
       host: teaser ?? $('#map-host'),
       createFlat: makeFlat,
       coarse: globalThis.matchMedia?.('(pointer: coarse)').matches ?? false,
+      software: glProbe.software,
       reduced: REDUCED,
       loadWorld,
       // The failed world renderer is already disposed by createRenderer.

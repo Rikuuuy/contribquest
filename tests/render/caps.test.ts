@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { parseRendererParam, pickRenderer, probeWebGL2 } from '../../src/render/caps';
+import { isSoftwareRenderer, parseRendererParam, pickRenderer, probeGL, probeWebGL2, rendererName } from '../../src/render/caps';
 import { createRenderer, FALLBACK_LINE, type Renderer, type WorldModule } from '../../src/render/renderer';
 
 describe('parseRendererParam', () => {
@@ -52,6 +52,93 @@ describe('probeWebGL2', () => {
     const lose = vi.fn();
     expect(probeWebGL2(doc(() => ({ getExtension: () => ({ loseContext: lose }) })))).toBe(true);
     expect(lose).toHaveBeenCalledOnce();
+  });
+});
+
+describe('isSoftwareRenderer', () => {
+  it('matches software rasterizers, case-insensitive', () => {
+    for (const name of [
+      'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)',
+      'Google SwiftShader',
+      'llvmpipe (LLVM 15.0.7, 256 bits)',
+      'Mesa/X.org, llvmpipe (LLVM 12.0.0, 256 bits)',
+      'softpipe',
+      'ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0, D3D11)',
+      'Software Rasterizer',
+      'Mesa OffScreen',
+    ])
+      expect(isSoftwareRenderer(name)).toBe(true);
+  });
+  it('does not match hardware GPUs or empty names', () => {
+    for (const name of [
+      'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)',
+      'ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)',
+      'Apple GPU',
+      'Adreno (TM) 610',
+      'Mali-G52',
+      'Mesa Intel(R) UHD Graphics 620 (KBL GT2)',
+      'WebKit WebGL',
+      '',
+    ])
+      expect(isSoftwareRenderer(name)).toBe(false);
+    expect(isSoftwareRenderer(null)).toBe(false);
+    expect(isSoftwareRenderer(undefined)).toBe(false);
+  });
+});
+
+/** A fake WebGL 2 context with a renderer name and, optionally, the debug extension. */
+const fakeGL = (renderer: string, unmasked: string | null, lose = vi.fn()) => ({
+  RENDERER: 1,
+  getParameter: (p: number) => (p === 1 ? renderer : p === 2 ? unmasked : null),
+  getExtension: (n: string) => (n === 'WEBGL_debug_renderer_info' ? (unmasked === null ? null : { UNMASKED_RENDERER_WEBGL: 2 }) : n === 'WEBGL_lose_context' ? { loseContext: lose } : null),
+});
+
+describe('rendererName', () => {
+  it('prefers the unmasked name and falls back to RENDERER', () => {
+    expect(rendererName(fakeGL('WebKit WebGL', 'llvmpipe') as never)).toBe('llvmpipe');
+    expect(rendererName(fakeGL('WebKit WebGL', null) as never)).toBe('WebKit WebGL');
+  });
+  it('is empty when reading throws', () => {
+    const gl = {
+      getExtension: () => {
+        throw new Error('blocked');
+      },
+    };
+    expect(rendererName(gl as never)).toBe('');
+  });
+});
+
+describe('probeGL', () => {
+  /** A document whose contexts come from `make(attrs)`, called once per canvas. */
+  const doc = (make: (attrs?: WebGLContextAttributes) => unknown) =>
+    ({ createElement: () => ({ getContext: (_: string, attrs?: WebGLContextAttributes) => make(attrs) }) }) as unknown as Document;
+
+  it('reports a hardware GPU from one caveat-checked context and releases it', () => {
+    const lose = vi.fn();
+    const make = vi.fn(() => fakeGL('WebKit WebGL', 'ANGLE (NVIDIA GeForce RTX 3060)', lose));
+    expect(probeGL(doc(make))).toEqual({ webgl2: true, software: false, renderer: 'ANGLE (NVIDIA GeForce RTX 3060)' });
+    expect(make).toHaveBeenCalledOnce();
+    expect(make).toHaveBeenCalledWith({ failIfMajorPerformanceCaveat: true });
+    expect(lose).toHaveBeenCalledOnce();
+  });
+  it('treats a software renderer name as software', () => {
+    expect(probeGL(doc(() => fakeGL('WebKit WebGL', 'Google SwiftShader')))).toMatchObject({ webgl2: true, software: true });
+  });
+  it('treats a refused caveat context with a working plain one as software', () => {
+    const make = (attrs?: WebGLContextAttributes) => (attrs?.failIfMajorPerformanceCaveat ? null : fakeGL('WebKit WebGL', null));
+    expect(probeGL(doc(make))).toEqual({ webgl2: true, software: true, renderer: 'WebKit WebGL' });
+  });
+  it('reports no WebGL 2 without a document, a context, or when creation throws', () => {
+    const none = { webgl2: false, software: false, renderer: '' };
+    expect(probeGL(undefined)).toEqual(none);
+    expect(probeGL(doc(() => null))).toEqual(none);
+    expect(
+      probeGL(
+        doc(() => {
+          throw new Error('blocked');
+        }),
+      ),
+    ).toEqual(none);
   });
 });
 
@@ -126,5 +213,26 @@ describe('createRenderer', () => {
     expect(onSwap).toHaveBeenCalledOnce();
     expect((onSwap.mock.calls[0]![0] as Renderer).kind).toBe('flat');
     expect(onNotice).toHaveBeenCalledExactlyOnceWith(FALLBACK_LINE);
+  });
+
+  it('passes the software flag and swaps to flat without a notice when the world renderer is too slow', async () => {
+    let slow: (() => void) | undefined;
+    let software: boolean | undefined;
+    const world = stub('world');
+    const mod: WorldModule = {
+      createWorldRenderer: (_h, d) => {
+        slow = d?.onSlow;
+        software = d?.software;
+        return world;
+      },
+    };
+    const onSwap = vi.fn();
+    const onNotice = vi.fn();
+    await createRenderer('world', { host, createFlat: () => stub('flat'), loadWorld: async () => mod, software: true, onSwap, onNotice });
+    expect(software).toBe(true);
+    slow?.();
+    expect(world.dispose).toHaveBeenCalledOnce();
+    expect((onSwap.mock.calls[0]![0] as Renderer).kind).toBe('flat');
+    expect(onNotice).not.toHaveBeenCalled();
   });
 });
