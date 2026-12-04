@@ -4,6 +4,7 @@
 // unavailable. Sounds and the DOM flashes are played by their own modules from the same events.
 import type { Grade, Mode, QteTest, RunState } from '../engine';
 import { fxBurst, fxDraw, fxRing, fxShake, fxShakeOffset, fxSlash, fxText, fxUpdate, makeFx, type Fx } from './fx';
+import { LEVEL_COLORS } from './palette';
 import { PACING } from './pacing';
 import { MONSTER_SPRITE, monsterKey, spriteCache } from './sprites/build';
 import { drawSprite, glow, shadow } from './sprites/draw';
@@ -257,14 +258,11 @@ export function bossFX(
   ctx.restore();
 }
 
-/** Seeded so each fight's stars stay put. */
-function lcg(seed: number): () => number {
-  let s = seed >>> 0 || 1;
-  return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32);
-}
-
-/** The background: gradient sky, stars, moon, the path, and the ground band (purple-red for the boss). */
-export function stageBg(boss: boolean, seed = 1): HTMLCanvasElement {
+/**
+ * The reduced background (requirement 24.4): a night gradient sky, the moon, a ground band in the source day's
+ * GitHub green (`level`, 0–4), and the stone path the fighters stand on. The boss gets a purple-red sky.
+ */
+export function stageBg(boss: boolean, level: number): HTMLCanvasElement {
   const { w: W, h: H, ground: G, zoom: Z } = STAGE;
   const c = document.createElement('canvas');
   c.width = W * Z;
@@ -277,59 +275,26 @@ export function stageBg(boss: boolean, seed = 1): HTMLCanvasElement {
   (boss ? ['#170926', '#3a1648', '#6a2446'] : ['#0c1130', '#24285a', '#4c3a6c']).forEach((col, i) => sky.addColorStop(i / 2, col));
   x.fillStyle = sky;
   x.fillRect(0, 0, W, H);
-  const r = lcg(seed * 31 + (boss ? 7 : 0));
-  for (let i = 0; i < 60; i++) {
-    x.fillStyle = `rgba(255,255,255,${0.2 + r() * 0.6})`;
-    x.fillRect(Math.round(r() * W), Math.round(r() * G * 0.55), 1, 1);
-  }
-  const mx = W * 0.35;
-  const my = 46;
-  const mr = boss ? 31 : 27;
-  glow(x, mx, my, mr * 3.2, boss ? 'rgba(200,150,255,A)' : 'rgba(255,240,200,A)', 0.4);
   x.fillStyle = boss ? '#e6d2ff' : '#f6efd2';
   x.beginPath();
-  x.arc(mx, my, mr, 0, Math.PI * 2);
+  x.arc(W * 0.35, 46, boss ? 31 : 27, 0, Math.PI * 2);
   x.fill();
-  const mist = x.createLinearGradient(0, G - 60, 0, G - 15);
-  mist.addColorStop(0, 'rgba(160,150,210,0)');
-  mist.addColorStop(1, 'rgba(160,150,210,.22)');
-  x.fillStyle = mist;
-  x.fillRect(0, G - 60, W, 45);
-  // Ground band and the cobble path the fighters stand on.
-  x.fillStyle = boss ? '#2a1424' : '#1d2230';
+  // Ground band in the day's green, then the cobble path.
+  x.fillStyle = LEVEL_COLORS[level] ?? LEVEL_COLORS[0];
   x.fillRect(0, G - 15, W, H - G + 15);
-  x.fillStyle = boss ? '#3d2034' : '#2c3244';
+  x.fillStyle = '#2c3244';
   x.fillRect(0, G - 4, W, 12);
-  x.fillStyle = boss ? '#4e2a42' : '#3a4258';
+  x.fillStyle = '#3a4258';
   for (let px = 0; px < W; px += 12) x.fillRect(px + ((px / 12) % 2) * 3, G - 2, 8, 3);
   x.fillStyle = 'rgba(0,0,0,.35)';
   x.fillRect(0, G + 8, W, H - G - 8);
   return c;
 }
 
-/** Falling petals while the fight is shown (ambient; off with reduced motion). */
-function petals(st: Stage, reduced: boolean): void {
-  if (reduced || Math.random() >= 0.18) return;
-  let n = 0;
-  for (const p of st.fx.p) if (p.amb) n++;
-  if (n >= 22) return;
-  const petal = st.tier === 5 ? ['#e07aa0', '#b54a76', '#ffd0e0'] : ['#b994dc', '#8a62b6', '#e2ccf4'];
-  fxBurst(st.fx, Math.random() * (STAGE.w + 60) - 30, -4, 1, {
-    color: petal[Math.floor(Math.random() * 3)]!,
-    speed: 14,
-    angle: Math.PI * 0.6,
-    grav: 6,
-    drag: 0.05,
-    life: 7,
-    size: 1.6,
-    amb: true,
-  });
-}
-
 /**
  * Draws one stage frame (prototype drawStage): runs due queued effects, advances the particles on the visual clock
- * (frozen during hit-stop, ×0.3 in slow motion), then the background, phase-2 tint, foe, hero, effects, the boss
- * banner, and the vignette. `test` and `testT` drive the wind-up and brace poses.
+ * (frozen during hit-stop, ×0.3 in slow motion), then the background, phase-2 tint, foe, hero, effects, and the
+ * boss banner. No petals, no lighting (requirement 24.4). `test` and `testT` drive the wind-up and brace poses.
  */
 export function drawStage(
   ctx: CanvasRenderingContext2D,
@@ -346,7 +311,6 @@ export function drawStage(
   st.last = now;
   while (st.q.length && st.q[0]!.at <= now) st.q.shift()!.fn(now);
   if (now >= st.freezeUntil) fxUpdate(st.fx, dt * (now < st.slowUntil ? SLOW_K : 1), !reduced);
-  petals(st, reduced);
 
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -380,7 +344,6 @@ export function drawStage(
     const alpha = dieK >= 0 ? 1 - dieK : 1;
     const sy2 = dieK >= 0 ? 1 - dieK * 0.7 : breathe;
     shadow(ctx, MX, G + 2, 13 * ms * alpha);
-    if (tier === 5) glow(ctx, mx, my, 96, p2 ? 'rgba(255,60,100,A)' : 'rgba(157,123,255,A)', 0.35 + (reduced ? 0 : 0.1 * Math.sin(now / 300)));
     if (defending) glow(ctx, mx, my, 76, 'rgba(255,60,60,A)', 0.5 * qk);
     const white = (hurtK >= 0 && hurtK < 0.35) || (dieK >= 0 && Math.floor(now / 50) % 2 === 0);
     const red = !white && defending && qk > 0.8 && !reduced && Math.floor(now / 60) % 2 === 0;
@@ -464,10 +427,5 @@ export function drawStage(
       ctx.restore();
     }
   }
-  const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, W * 0.62);
-  v.addColorStop(0, 'rgba(0,0,0,0)');
-  v.addColorStop(1, 'rgba(0,0,0,.55)');
-  ctx.fillStyle = v;
-  ctx.fillRect(-10, -10, W + 20, H + 20);
   ctx.restore();
 }

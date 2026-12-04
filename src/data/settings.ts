@@ -2,7 +2,22 @@ import { SETTINGS_KEY } from './constants';
 import { ClassIdSchema, RaceIdSchema, type ClassId, type RaceId } from './schema';
 import { readJson, writeJson, type StorageLike } from './storage';
 
-export type Settings = { calm: boolean; assist: boolean; mute: boolean; heroClass: ClassId; heroRace: RaceId };
+/**
+ * `offset` (the timing offset in ms, ±150) and `hist` (the last 20 signed timing errors) are set by the summary's
+ * calibration (presentation requirement 17.5); they are present only once stored.
+ */
+export type Settings = {
+  calm: boolean;
+  assist: boolean;
+  mute: boolean;
+  heroClass: ClassId;
+  heroRace: RaceId;
+  offset?: number;
+  hist?: number[];
+};
+
+const OFFSET_MAX = 150;
+const HIST_MAX = 20;
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   calm: false,
@@ -20,13 +35,18 @@ export function loadSettings(storage: StorageLike | null): Settings {
     typeof s[key] === 'boolean' ? (s[key] as boolean) : DEFAULT_SETTINGS[key];
   const heroClass = ClassIdSchema.safeParse(s['heroClass']);
   const heroRace = RaceIdSchema.safeParse(s['heroRace']);
-  return {
+  const out: Settings = {
     calm: bool('calm'),
     assist: bool('assist'),
     mute: bool('mute'),
     heroClass: heroClass.success ? heroClass.data : DEFAULT_SETTINGS.heroClass,
     heroRace: heroRace.success ? heroRace.data : DEFAULT_SETTINGS.heroRace,
   };
+  const offset = s['offset'];
+  if (typeof offset === 'number' && Number.isFinite(offset)) out.offset = Math.min(OFFSET_MAX, Math.max(-OFFSET_MAX, offset));
+  const hist = s['hist'];
+  if (Array.isArray(hist)) out.hist = hist.filter((x): x is number => typeof x === 'number' && Number.isFinite(x)).slice(-HIST_MAX);
+  return out;
 }
 
 /** Writes the whole settings record. */

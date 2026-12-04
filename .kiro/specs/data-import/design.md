@@ -91,7 +91,7 @@ export type Launch =
   | { kind: "none" };
 
 // settings.ts
-export type Settings = { calm: boolean; assist: boolean; mute: boolean; heroClass: ClassId; heroRace: RaceId };
+export type Settings = { calm: boolean; assist: boolean; mute: boolean; heroClass: ClassId; heroRace: RaceId; offset?: number; hist?: number[] };   // offset, hist: presentation 17.5
 // ClassId = "wanderer" | "knight" | "rogue" | "mage"; RaceId = "human" | "elf" | "orc" | "skeleton" | "vampire".
 // Both id lists are declared in src/data/schema.ts as Zod enums, so data stays left of engine.
 

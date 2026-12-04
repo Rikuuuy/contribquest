@@ -3,21 +3,48 @@
 import { musicModeFor, soundsFor, type ScreenId } from './audio/events';
 import { createAudio } from './audio/sfx';
 import { loadDemo } from './data/demo';
+import { parseLaunch } from './data/launch';
+import { loadingText, loadRun, type LoadDeps, type RunData } from './data/load';
+import { clearRun, readClassWins, readRun, readTrophies, writeClassWins, writeRun, writeTrophies } from './data/runstore';
+import { cleanUsername, validateUsername } from './data/username';
 import { loadSettings, saveSettings } from './data/settings';
-import { combatKey, newRun, nextDeadline, step, type Action, type InputEvent, type Mode, type RunState } from './engine';
+import {
+  awardTrophies,
+  combatKey,
+  continueLabel,
+  newRun,
+  RACE_INFO,
+  nextDeadline,
+  restore,
+  resultsView,
+  serialize,
+  startTrophyLine,
+  step,
+  trophyList,
+  type Action,
+  type InputEvent,
+  type Mode,
+  type RunState,
+} from './engine';
 import { createBackground } from './render/background';
 import { $, show } from './render/dom';
 import { whiteOut } from './render/fx';
-import { pressError, recordHit, type HitLog } from './render/hit-meter';
+import { calibratedOffset, pressError, recordHit, type HitLog } from './render/hit-meter';
 import { hudView } from './render/hud';
 import { isArrowKey, isMuteKey, relicKey, routeKey } from './render/input';
 import { routeView, targetFor } from './render/map/route-view';
 import { onReducedChange, REDUCED } from './render/motion';
-import { Pacer, resolvedKind } from './render/pacing';
-import type { Renderer } from './render/renderer';
+import { PACING, Pacer, resolvedKind } from './render/pacing';
+import { CLASS_LINES } from './render/personality';
+import { parseRendererParam, pickRenderer, probeWebGL2 } from './render/caps';
+import { createFlatRenderer } from './render/flat';
+import { createRenderer, type Renderer, type WorldModule } from './render/renderer';
 import { createCombatScreen } from './render/screens/combat';
-import { renderEndPanel, renderRelicPanel } from './render/screens/debug-panels';
 import { createMapScreen } from './render/screens/map';
+import { createRelicOverlay } from './render/screens/relic';
+import { renderResults } from './render/screens/results';
+import { createStartScreen } from './render/screens/start';
+import { createSummaryScreen } from './render/screens/summary';
 
 let state: RunState | null = null;
 /** `performance.now()` when the current test (by `testId`) was first rendered. */
@@ -28,13 +55,15 @@ const timers: { deadline: ReturnType<typeof setTimeout> | null; advance: ReturnT
   advance: null,
 };
 const listeners = new Set<(s: RunState) => void>();
+/** True while the map screen is shown: movement, combat, and relic keys reach the run only then. */
+let keysLive = false;
 /** The mode of the test the last step's press went to (the charge sound); null when the step was no press. */
 let lastPress: Mode | null = null;
 const pacer = new Pacer();
 /**
- * Timing feedback (requirement 17): the offset in ms subtracted from every press and release time (the summary's
- * slider sets it with task 5.2; 0 until then), the hit-error history, and the error of the input the last step
- * graded against a target (null when it graded none).
+ * Timing feedback (requirement 17): the offset in ms subtracted from every press and release time (set by the
+ * summary's slider and saved in settings), the hit-error history, and the error of the input the last step graded
+ * against a target (null when it graded none).
  */
 const timing: { offset: number; hits: HitLog; lastError: number | null } = {
   offset: 0,
@@ -42,11 +71,21 @@ const timing: { offset: number; hits: HitLog; lastError: number | null } = {
   lastError: null,
 };
 
-/** Starts driving a run (called by the screens once a run exists). */
+/** Writes the run save; set by the page once storage is known (progression requirement 10.1). */
+let saveRun: ((s: RunState) => void) | null = null;
+
+/** Drops the run from memory and stops its timers. */
+function dropRun(): void {
+  clearTimers();
+  state = null;
+}
+
+/** Starts driving a run (called by the screens once a run exists) and saves it. */
 export function setRun(s: RunState): void {
   state = s;
   testId = -1;
   lastPress = null;
+  saveRun?.(s);
   afterStep();
 }
 
@@ -69,6 +108,8 @@ export function dispatch(action: Action): void {
       timing.lastError = off;
     }
   }
+  // Every action except the timing inputs is saved: tiles, relic picks, fight ends, the run end (requirement 10.1).
+  if (action.type !== 'press' && action.type !== 'release' && action.type !== 'timeout') saveRun?.(state);
   afterStep();
 }
 
@@ -135,7 +176,7 @@ function typing(t: EventTarget | null): boolean {
  * and `targetFor`; a branch with no legal move sends nothing (FR-MOV-1, FR-MOV-8).
  */
 function onKeyDown(e: KeyboardEvent): void {
-  if (!state || typing(e.target)) return;
+  if (!state || !keysLive || typing(e.target)) return;
   if (state.status === 'combat') {
     const k = combatKey(e.key);
     if (!k) return;
@@ -165,7 +206,7 @@ function onKeyDown(e: KeyboardEvent): void {
 }
 
 function onKeyUp(e: KeyboardEvent): void {
-  if (!inTest() || combatKey(e.key) !== 'hit') return;
+  if (!keysLive || !inTest() || combatKey(e.key) !== 'hit') return;
   dispatch({ type: 'release', t: testTime(e.timeStamp), key: e.key.toLowerCase() });
 }
 
@@ -186,35 +227,46 @@ document.addEventListener('keydown', onKeyDown);
 document.addEventListener('keyup', onKeyUp);
 
 /** Loads the world renderer chunk (and `three`) on demand; the start screen never waits for it (requirement 25.7). */
-export function loadWorld(): Promise<typeof import('./render/world/index')> {
+export function loadWorld(): Promise<WorldModule> {
   return import('./render/world/index');
 }
 
 // ---------- The /next/ page (presentation spec, v1.6) ----------
 
-const BLESSING_DELAY_MS = 600;
-
 /**
- * Wires the /next/ page: the demo starts from "Play the demo" or `?demo`, the map screen and the combat panel
- * draw every state, and the plain relic and end panels stand in until their screens exist. The world renderer loads in the
- * background; the map is playable with the HUD and the pad before it arrives.
+ * Wires the /next/ page: a run starts from a live username (through `loadRun`), "Play the demo", or the launch URL
+ * (`?demo`, `?u=`); the map screen, the combat panel, the relic overlay, and the results screen draw every state. The flat renderer draws
+ * at once; the world renderer loads in the background and replaces it unless `?renderer=flat` or no WebGL 2
+ * (requirement 24.1). A failing world renderer swaps back to flat with the same state (requirement 24.2).
  */
 function mountNext(): void {
   const settings = loadSettings(globalThis.localStorage ?? null);
-  const screen = createMapScreen({ dispatch });
+  timing.offset = settings.offset ?? 0;
+  timing.hits = { log: [], hist: [...(settings.hist ?? [])] };
+  const screen = createMapScreen({
+    dispatch,
+    onHeroTap: () => audio.play('wisp'),
+    onIdle: (act) => {
+      if (act.kind === 'fidget' && act.cls === 'knight') audio.play('block');
+    },
+  });
   const combat = createCombatScreen({
     dispatch,
     testStart: () => testStart,
     offset: () => timing.offset,
     hits: () => timing.hits,
   });
-  let renderer: Renderer | null = null;
+  const relic = createRelicOverlay((i) => dispatch({ type: 'pickRelic', i }));
   let fresh = false;
+  /** Whether the current map entry plays the rise (requirement 1.6). */
+  let entryRise = false;
   let blessing: ReturnType<typeof setTimeout> | null = null;
+  let raceLine: ReturnType<typeof setTimeout> | null = null;
   const teaser = document.getElementById('teaser');
   const bgCanvas = document.getElementById('bg');
   const background = bgCanvas instanceof HTMLCanvasElement ? createBackground(bgCanvas) : null;
   const storage = globalThis.localStorage ?? null;
+  saveRun = (s) => writeRun(storage, serialize(s));
   const audio = createAudio(() => settings.mute);
   const soundBtn = document.getElementById('btn-sound');
   let screenId: ScreenId = 'start';
@@ -222,6 +274,7 @@ function mountNext(): void {
   /** Shows a screen and sets its music (requirement 14.2). */
   function showScreen(id: ScreenId): void {
     screenId = id;
+    keysLive = id === 'map';
     show(`screen-${id}`);
     audio.setMode(musicModeFor(id, state));
     if (id !== 'map') audio.setLowHp(false);
@@ -256,106 +309,255 @@ function mountNext(): void {
   audio.setMode('menu');
   const demoMap = newRun(loadDemo(() => Date.now()), null, settings);
 
-  loadWorld()
-    .then((w) => {
-      const coarse = globalThis.matchMedia?.('(pointer: coarse)').matches ?? false;
-      try {
-        renderer = w.createWorldRenderer(teaser ?? $('#map-host'), {
-          coarse,
-          reduced: REDUCED,
-          onFail: () => {
-            renderer = null;
-            screen.setRenderer(null);
-          },
-        });
-      } catch (e) {
-        console.warn('3D view unavailable:', e instanceof Error ? e.message : e);
-        return;
-      }
-      onReducedChange((on) => renderer?.setReduced(on));
-      if (state && !$('#screen-map').hidden) screen.setRenderer(renderer);
-      else if (teaser && demoMap.ok) {
-        renderer.mount(teaser);
-        renderer.showTeaser(demoMap.value.map);
-      }
-    })
-    .catch((e: unknown) => console.warn('3D view unavailable:', e instanceof Error ? e.message : e));
+  const makeFlat = (host: HTMLElement): Renderer => createFlatRenderer(host, { testStart: () => testStart, reduced: REDUCED });
+  let renderer: Renderer = makeFlat(teaser ?? $('#map-host'));
 
-  function start(): void {
-    const r = newRun(loadDemo(() => Date.now()), null, settings);
-    if (!r.ok) {
-      const err = $('#start-error');
-      err.textContent = r.error.message;
-      err.hidden = false;
-      return;
+  /** Shows the current renderer on the visible screen: the map or fight, or the start screen's teaser. */
+  function showRenderer(): void {
+    if (state && !$('#screen-map').hidden) screen.setRenderer(renderer);
+    else if (teaser && demoMap.ok && !$('#screen-start').hidden) {
+      renderer.mount(teaser);
+      renderer.showTeaser(demoMap.value.map);
     }
+  }
+
+  /** Replaces the renderer; the run state is untouched and the new one is shown with it. */
+  function useRenderer(r: Renderer, disposeOld = true): void {
+    if (r === renderer) return;
+    if (disposeOld) renderer.dispose();
+    renderer = r;
+    r.setReduced(REDUCED);
+    showRenderer();
+  }
+
+  onReducedChange((on) => renderer.setReduced(on));
+  showRenderer();
+  const kind = pickRenderer({ param: parseRendererParam(location.search), webgl2: probeWebGL2() });
+  if (kind === 'world')
+    void createRenderer('world', {
+      host: teaser ?? $('#map-host'),
+      createFlat: makeFlat,
+      coarse: globalThis.matchMedia?.('(pointer: coarse)').matches ?? false,
+      reduced: REDUCED,
+      loadWorld,
+      // The failed world renderer is already disposed by createRenderer.
+      onSwap: (flat) => useRenderer(flat, false),
+      onNotice: (line) => screen.notice(line),
+    }).then((r) => (r.kind === 'world' ? useRenderer(r) : r.dispose()));
+
+  /** Shows the start screen with the trophy line and, when a valid save exists, the Continue button (15.2). */
+  function showStart(error: string | null = null, demoLink = true): void {
+    startScreen.error(error, demoLink);
+    const saved = restore(readRun(storage));
+    startScreen.setContinue(saved ? continueLabel(serialize(saved)) : null);
+    startScreen.setTrophyLine(startTrophyLine(readTrophies(storage)));
+    showScreen('start');
+    showRenderer();
+  }
+
+  /** Builds the run for loaded data; a map that fails validation returns to the start screen (requirement 1.4). */
+  function begin(data: RunData): void {
+    const r = newRun(data.set, data.heroSet, settings);
+    if (!r.ok) return showStart(r.error.message);
+    showSummary(r.value);
+  }
+
+  const runOptions = () => ({ calm: settings.calm, assist: settings.assist });
+  const refreshCalib = (note?: string) => summary.calib(timing.offset, timing.hits.hist, note);
+
+  /** The summary for a new run (requirement 7.3); the run is driven, but the map screen is not drawn yet. */
+  function showSummary(run: RunState): void {
+    showScreen('summary');
+    setRun(run);
+    refreshCalib();
+    $('#btn-enter').focus({ preventScroll: true });
+  }
+
+  const summary = createSummaryScreen({
+    onRace: (race) => {
+      if (!state || state.stats.steps > 0) return;
+      settings.heroRace = race;
+      saveSettings(storage, settings);
+      dispatch({ type: 'chooseRace', race });
+      summary.react(RACE_INFO[race].lines[0]);
+      summary.focusChosen('race');
+    },
+    onClass: (cls) => {
+      if (!state || state.stats.steps > 0) return;
+      settings.heroClass = cls;
+      saveSettings(storage, settings);
+      dispatch({ type: 'chooseClass', cls });
+      summary.react(CLASS_LINES[cls]);
+      audio.play('levelup');
+      summary.focusChosen('class');
+    },
+    onOptions: (o) => {
+      settings.calm = o.calm;
+      settings.assist = o.assist;
+      saveSettings(storage, settings);
+      dispatch({ type: 'setOptions', opts: o });
+    },
+    onOffset: (ms) => {
+      settings.offset = ms;
+      timing.offset = ms;
+      saveSettings(storage, settings);
+      refreshCalib();
+    },
+    onCalibrate: () => {
+      const v = calibratedOffset(timing.offset, timing.hits.hist);
+      if (v === null) return refreshCalib();
+      timing.offset = settings.offset = v;
+      timing.hits = { log: timing.hits.log, hist: [] };
+      settings.hist = [];
+      saveSettings(storage, settings);
+      refreshCalib('Calibrated. Your presses are now measured against your own timing.');
+    },
+    onEnter: () => {
+      if (state) enter(true);
+    },
+    onBack: leaveRun,
+    onPoke: () => audio.play('wisp'),
+  });
+
+  /**
+   * "New username" and "Different username" (requirement 11.2): removes the v2 save, drops the run, and shows the
+   * start screen (without the Continue button) with the username field focused.
+   */
+  function leaveRun(): void {
+    clearRun(storage);
+    dropRun();
+    showStart();
+    startScreen.focus();
+  }
+
+  function startDemo(): void {
+    begin({ set: loadDemo(() => Date.now()), heroSet: null });
+  }
+
+  const loadDeps: LoadDeps = { fetch: (...a) => globalThis.fetch(...a), storage, now: () => Date.now() };
+  /** Bumped by every load, so a load the player has left behind is dropped when it finishes. */
+  let loadId = 0;
+
+  /**
+   * Live usernames (requirements 1.3, 1.4): invalid names stay on the start screen with their error; otherwise the
+   * loading screen shows `loadingText` until `loadRun` resolves, and a failure returns with the error and demo link.
+   */
+  async function startLive(rawName: string, rawFriend: string): Promise<void> {
+    const name = validateUsername(rawName, 'self');
+    if (!name.ok) return startScreen.error(name.error.message, false);
+    const friendRaw = cleanUsername(rawFriend);
+    if (friendRaw) {
+      const f = validateUsername(friendRaw, 'friend');
+      if (!f.ok) return startScreen.error(f.error.message, false);
+    }
+    const friend = friendRaw && friendRaw.toLowerCase() !== name.value.toLowerCase() ? friendRaw : null;
+    const id = ++loadId;
+    startScreen.error(null);
+    startScreen.setLoading(loadingText(name.value, friend));
+    showScreen('loading');
+    const r = await loadRun(name.value, friend, loadDeps);
+    if (id !== loadId || screenId !== 'loading') return;
+    if (!r.ok) return showStart(r.error.message);
+    begin(r.value);
+  }
+
+  const startScreen = createStartScreen({
+    onSubmit: (u, f) => void startLive(u, f),
+    onDemo: startDemo,
+    onContinue: () => {
+      const s = restore(readRun(storage));
+      if (!s) return showStart();
+      // A finished run opens its results; any other continues on the map without the rise (FR-SAV-1).
+      if (s.status === 'won' || s.status === 'lost') setRun(s);
+      else enter(false, () => setRun(s));
+    },
+  });
+
+  /**
+   * Map entry (requirements 1.6, 9.3): shows the map, runs `prep` (which may start or reset the run), dispatches
+   * `enterMap`, plays the rise unless reduced motion is on or `animate` is false (a continued run), focuses the map,
+   * and after the rise has the hero say the race's first line if the run is still exploring.
+   */
+  function enter(animate: boolean, prep?: () => void): void {
+    if (raceLine !== null) clearTimeout(raceLine);
+    raceLine = null;
     showScreen('map');
     fresh = true;
-    if (renderer) screen.setRenderer(renderer);
-    if (!REDUCED) audio.play('rise');
-    setRun(r.value);
+    entryRise = animate && !REDUCED;
+    screen.setRenderer(renderer, entryRise);
+    if (entryRise) audio.play('rise');
+    prep?.();
     dispatch({ type: 'enterMap' });
     $('#map-host').focus({ preventScroll: true });
+    if (animate)
+      raceLine = setTimeout(() => {
+        raceLine = null;
+        if (state?.status === 'exploring' && screenId === 'map') screen.say(RACE_INFO[state.hero.race].lines[0]);
+      }, PACING.raceLine);
   }
 
   onState((s) => {
+    if (timing.lastError !== null) {
+      settings.hist = [...timing.hits.hist];
+      saveSettings(storage, settings);
+    }
+    if (screenId === 'summary') return summary.render(s, runOptions());
+    // Trophies once, on the step that ends the run (requirements 9.2–9.4); the only clock read is today's date.
+    const end = s.events.find((e) => e.type === 'runEnded');
+    const award = end ? awardTrophies(s, readTrophies(storage), readClassWins(storage), new Date().toISOString().slice(0, 10)) : null;
+    if (award) {
+      writeTrophies(storage, award.have);
+      writeClassWins(storage, award.wins);
+    }
     // Sounds for the step's events, on their effect timing; the music follows the screen and fight.
-    for (const c of soundsFor(s.events, { test: s.combat?.test ?? null, press: lastPress }))
+    const ctx = { test: s.combat?.test ?? null, press: lastPress, newTrophies: award?.fresh.length ?? 0 };
+    for (const c of soundsFor(s.events, ctx))
       if (c.at > 0) setTimeout(() => audio.play(c.name, c.gain), c.at);
       else audio.play(c.name, c.gain);
     if (screenId === 'map') audio.setMode(musicModeFor('map', s));
     audio.setLowHp(s.status === 'exploring' && hudView(s).lowHp);
     if (s.status === 'won' || s.status === 'lost') {
       // End effects once, on the step that ends the run: white-out and confetti, or falling ash.
-      const end = s.events.find((e) => e.type === 'runEnded');
       if (end) {
         if (end.won) whiteOut(REDUCED);
         background?.celebrate(end.won, REDUCED);
       }
       combat.update(s);
-      renderEndPanel(document, s);
+      relic.update(s);
+      renderResults(resultsView(s), trophyList(award?.have ?? readTrophies(storage), award?.fresh ?? s.newTrophies));
       showScreen('end');
-      renderer?.stop();
+      renderer.stop();
+      if (award) dispatch({ type: 'trophiesAwarded', ids: award.fresh });
       return;
     }
-    screen.update(s, fresh);
+    screen.update(s, fresh, fresh && entryRise);
     fresh = false;
     combat.update(s, timing.lastError);
-    renderRelicPanel(document, s, (i) => dispatch({ type: 'pickRelic', i }));
+    relic.update(s);
+    if (s.events.some((e) => e.type === 'relicPicked')) $('#map-host').focus({ preventScroll: true });
     if (s.events.some((e) => e.type === 'blessingDue')) {
       if (blessing !== null) clearTimeout(blessing);
-      blessing = setTimeout(() => {
-        blessing = null;
-        dispatch({ type: 'offerBlessing' });
-      }, BLESSING_DELAY_MS);
+      blessing = setTimeout(
+        () => {
+          blessing = null;
+          if (screenId === 'map') dispatch({ type: 'offerBlessing' });
+        },
+        entryRise ? PACING.blessingRise : PACING.blessingNoRise,
+      );
     }
   });
 
-  $('#btn-demo').addEventListener('click', start);
-  $('#form').addEventListener('submit', (e) => {
-    // Live graphs need the start and summary screens (presentation tasks 5.x); the demo is playable now.
-    e.preventDefault();
-    const err = $('#start-error');
-    err.textContent = 'Live graphs arrive with the next build. Play the demo for now.';
-    err.hidden = false;
-  });
   bindPointer($('#btn-qte'));
-  $('#btn-again').addEventListener('click', () => {
-    showScreen('map');
-    fresh = true;
-    if (renderer) screen.setRenderer(renderer);
-    if (!REDUCED) audio.play('rise');
-    dispatch({ type: 'retry' });
-    dispatch({ type: 'enterMap' });
-  });
-  $('#btn-new').addEventListener('click', () => {
-    showScreen('start');
-    if (renderer && teaser && demoMap.ok) {
-      renderer.mount(teaser);
-      renderer.showTeaser(demoMap.value.map);
-    }
-  });
-  if (new URLSearchParams(location.search).has('demo')) start();
+  // "Play this graph again" (requirement 11.1): a new run on the same sets from memory, saved, entered with the rise.
+  $('#btn-again').addEventListener('click', () => enter(true, () => dispatch({ type: 'retry' })));
+  $('#btn-new').addEventListener('click', leaveRun);
+  const launch = parseLaunch(location.search);
+  showStart();
+  if (launch.kind === 'demo') startDemo();
+  else if (launch.kind === 'user') {
+    startScreen.fill(launch.username, launch.friend);
+    void startLive(launch.username, launch.friend ?? '');
+  } else if (launch.kind === 'challenge') startScreen.fill('', launch.friend);
 }
 
 if (document.getElementById('map-host')) mountNext();

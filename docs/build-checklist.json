@@ -1183,7 +1183,7 @@
       "spec": "progression",
       "task": "8.2",
       "title": "Implement `TROPHIES`, `trophyFacts`, `awardTrophies`, `trophyList`, `startTrophyLine` in `src/engine/trophies.ts`; handle `trophiesAwarded` in `step` (v1.6: Speedrun uses `defeated \u2264 TROPHY_SPEED_FIGHTS`, requirement 9.3; `TrophyFacts` includes `defeated`)",
-      "status": "todo",
+      "status": "done",
       "verify": "npx vitest --run tests/engine/trophies.test.ts"
     },
     {
@@ -1192,7 +1192,7 @@
       "spec": "progression",
       "task": "8.3",
       "title": "Write `tests/engine/trophies.test.ts`",
-      "status": "todo",
+      "status": "done",
       "verify": "npx vitest --run tests/engine/trophies.test.ts"
     },
     {
@@ -1219,7 +1219,7 @@
       "spec": "progression",
       "task": "10.1",
       "title": "Save after every non-input action; restore on boot and show \"Continue \u2026\"; `runEnded` \u2192 trophies \u2192 `trophiesAwarded`; `blessingDue` \u2192 `offerBlessing` after the delay; `raceChosen` \u2192 save `heroRace`",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build && npx vitest --run tests/privacy.test.ts"
     },
     {
@@ -1228,7 +1228,7 @@
       "spec": "progression",
       "task": "10.2",
       "title": "\"Play this graph again\", \"New username\", and \"Different username\" buttons",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build && npx vitest --run tests/privacy.test.ts"
     },
     {
@@ -1418,7 +1418,7 @@
       "spec": "presentation",
       "task": "3.1",
       "title": "Implement `tileTex`, `fogTex`, and `drawMap` (labels, tiles, rise, contents, visited border, unseen cover, alerts on legal monster tiles, hero hop and aura; v1.6: legal-tile highlights from `RouteView`, boss node with shard pips, best-day flame, no Gate or warded ring) in `src/render/map/`, for the flat renderer and the share card",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build"
     },
     {
@@ -1464,7 +1464,7 @@
       "spec": "presentation",
       "task": "5.1",
       "title": "Start screen: teaser loop, error line with the demo link, Continue, trophy line, privacy line; loading screen; `show()` with music modes",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build"
     },
     {
@@ -1473,7 +1473,7 @@
       "spec": "presentation",
       "task": "5.2",
       "title": "Summary screen from `summaryView`, race and class cards with lock state, Calm and Auto-timing options, avatar",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build"
     },
     {
@@ -1482,7 +1482,7 @@
       "spec": "presentation",
       "task": "5.3",
       "title": "Map entry: `enterMap`, rise, blessing delay, race line after 1900 ms",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build"
     },
     {
@@ -1491,7 +1491,7 @@
       "spec": "presentation",
       "task": "5.4",
       "title": "Relic overlay (cards with icons, 380 ms delay, first card focused, keys 1\u20133) and the results screen from `resultsView` and `trophyList`",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build"
     },
     {
@@ -1572,7 +1572,7 @@
       "spec": "presentation",
       "task": "8.1",
       "title": "Implement `HERO_LINES`, `CLASS_LINES`, `linePool`, `pickLine`, `idleStep` in `src/render/personality.ts`; write `tests/render/personality.test.ts`",
-      "status": "todo",
+      "status": "done",
       "verify": "npx vitest --run tests/render/personality.test.ts"
     },
     {
@@ -1581,7 +1581,7 @@
       "spec": "presentation",
       "task": "8.2",
       "title": "Summary portrait (6\u00d7, breathing, eye follow, flourish, click and key hop) and race and class choice lines",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build"
     },
     {
@@ -1590,7 +1590,7 @@
       "spec": "presentation",
       "task": "8.3",
       "title": "Map bubble (2.4 s, fades, clamped), idle fidgets and \"z\", idle reset on any input",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build"
     },
     {
@@ -1617,7 +1617,7 @@
       "spec": "presentation",
       "task": "10.1",
       "title": "Write `tests/perf/mapgen.perf.test.ts` (dense fixture, median of 20 runs under 50 ms)",
-      "status": "todo",
+      "status": "done",
       "verify": "npx vitest --run tests/perf/mapgen.perf.test.ts"
     },
     {
@@ -1626,7 +1626,7 @@
       "spec": "presentation",
       "task": "10.2",
       "title": "With the Playwright power against `npm run preview`: play `?demo` to victory and to game over by keyboard only, at 1280 px and 360 px, check every screen, no console errors, no audio file requests, `/prototype/` loads; save the script as `tests/e2e/smoke.md`",
-      "status": "todo",
+      "status": "done",
       "verify": "`npm run build` then the Playwright power run described in `tests/e2e/smoke.md`"
     },
     {
@@ -1645,7 +1645,7 @@
       "spec": "presentation",
       "task": "10.4",
       "title": "Module check: render and audio decide no outcome and import no storage directly",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run typecheck && npx vitest --run tests/render tests/audio && ! grep -rnE \"localStorage|from ['\\\"]\\.\\./\\.\\./data/(fetch|cache)\" src/render src/audio"
     },
     {
@@ -1753,7 +1753,7 @@
       "spec": "presentation",
       "task": "13.1",
       "title": "Implement `src/render/caps.ts` (`parseRendererParam`, `pickRenderer`, `probeWebGL2`) and `src/render/renderer.ts` (`Renderer` interface, `createRenderer` with the dynamic import, the swap to flat on import, creation, context-loss, or repeated frame failures, the one-time log line); write `tests/render/caps.test.ts`",
-      "status": "todo",
+      "status": "done",
       "verify": "npx vitest --run tests/render/caps.test.ts && npm run build"
     },
     {
@@ -1762,7 +1762,7 @@
       "spec": "presentation",
       "task": "13.2",
       "title": "Implement the flat renderer: wrap `drawMap` (task 3.1) and the reduced stage in `src/render/stage.ts` (gradient sky, moon, path, ground band in the GitHub green, sprites at the stage scales, lunge and recoil, flashes, floating text) behind the `Renderer` interface in `src/render/flat.ts`",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run build && ! grep -rnE \"from ['\\\"]three\" src/render/flat.ts src/render/stage.ts src/render/map"
     },
     {
@@ -1780,7 +1780,7 @@
       "spec": "presentation",
       "task": "14.2",
       "title": "Take the map and a boss fight at 1280 \u00d7 720 and 390 \u00d7 844 from the new build with the Playwright power and put them next to `3d-map-billboard.png` and `3d-battle-billboard.png` in `docs/look.md`; add the flat renderer and reduced-motion shots, the HTML screens (start, summary, relic offer, results) next to `docs/screenshots/`, the legal-tile highlight, fog columns, boss node, and best-day marker, and the text contrast check of the palette pairs (4.5:1)",
-      "status": "todo",
+      "status": "done",
       "verify": "every row in `docs/look.md` is ticked"
     },
     {
@@ -1789,7 +1789,7 @@
       "spec": "presentation",
       "task": "14.3",
       "title": "Module check for the renderer: `three` is the second and last runtime dependency and is imported only under `src/render/world/`",
-      "status": "todo",
+      "status": "done",
       "verify": "npm run typecheck && npx vitest --run tests/render tests/audio && node -e \"const d=Object.keys(require('./package.json').dependencies).sort().join();process.exit(d==='three,zod'?0:1)\" && ! grep -rlE \"from ['\\\"]three['\\\"/]\" src | grep -v '^src/render/world/'"
     },
     {

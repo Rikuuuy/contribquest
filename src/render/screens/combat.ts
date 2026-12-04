@@ -1,7 +1,7 @@
 // The combat panel and battle screen layout (presentation requirements 11.1–11.3, 18.1–18.5; prototype
 // buildBars, renderTabs, renderCombat, setBar, qteLoop). It fills the `#combat` markup from the state, runs the
-// frame loop for the 2D stage and the QTE gauge, and sends Attack. The gauge and the stage are 2D canvases, so
-// the fight stays playable without WebGL. It never schedules `advance` or `timeout`: main.ts owns those timers.
+// frame loop for the QTE gauge, and sends Attack. The stage in `#stage-slot` belongs to the active renderer (the
+// 3D arena or the flat stage, v1.6). It never schedules `advance` or `timeout`: main.ts owns those timers.
 import {
   classDiff,
   heroClass,
@@ -24,18 +24,6 @@ import { drawQte, GAUGE } from '../qte-gauge';
 import { MONSTER_SPRITE, monsterKey, spriteCache } from '../sprites/build';
 import { drawSprite } from '../sprites/draw';
 import { flashFight, whiteOut } from '../fx';
-import {
-  drawStage,
-  stageBg,
-  stageCounter,
-  stageHeroHits,
-  stageIntro,
-  stageMonStrike,
-  stagePhase2,
-  stageReset,
-  STAGE,
-  type Stage,
-} from '../stage';
 
 export type CombatDeps = {
   dispatch: (a: Action) => void;
@@ -111,7 +99,6 @@ export function tabHtml(s: RunState, tab: 'hero' | 'foe'): string {
 export function createCombatScreen(deps: CombatDeps, root: ParentNode = document): CombatScreen {
   const box = $('#combat', root);
   const fightEl = $('.fight', root);
-  const slot = $('#stage-slot', root);
   const monHp = $('#c-mon-hp', root);
   const plate = $('#c-hero-hp', root);
   const grade = $('#qte-grade', root);
@@ -123,18 +110,10 @@ export function createCombatScreen(deps: CombatDeps, root: ParentNode = document
   const btnQte = $<HTMLButtonElement>('#btn-qte', root);
 
   const qteCtx = sizeCanvas($<HTMLCanvasElement>('#qte', root), GAUGE.w, GAUGE.h);
-  const stageCv = document.createElement('canvas');
-  stageCv.className = 'stage2d';
-  stageCv.width = STAGE.w * STAGE.zoom;
-  stageCv.height = STAGE.h * STAGE.zoom;
-  slot.prepend(stageCv);
-  const stageCtx = stageCv.getContext('2d');
 
   let state: RunState | null = null;
   let fightKey: string | null = null;
   let tab: 'hero' | 'foe' = 'foe';
-  let bg: HTMLCanvasElement | null = null;
-  let stage: Stage | null = null;
   /** Delayed DOM flashes of the current fight; cleared when the fight changes. */
   const flashTimers = new Set<ReturnType<typeof setTimeout>>();
   let hpTimer: ReturnType<typeof setTimeout> | null = null;
@@ -197,12 +176,8 @@ export function createCombatScreen(deps: CombatDeps, root: ParentNode = document
     flashTimers.clear();
   }
 
-  /**
-   * The fight flashes and white-outs (requirements 13.1–13.4; both renderers), and the flat stage's effects while
-   * the 2D stage is the one shown.
-   */
-  function onEvents(s: RunState, f: Fight, events: readonly GameEvent[], now: number): void {
-    const flat = stage && !slot.querySelector('canvas.world') ? stage : null;
+  /** The fight flashes and white-outs (requirements 13.1–13.4); the same for both renderers. */
+  function onEvents(f: Fight, events: readonly GameEvent[]): void {
     const boss = f.m.tier === 5;
     for (const e of events) {
       if (e.type === 'heroHit') {
@@ -210,16 +185,12 @@ export function createCombatScreen(deps: CombatDeps, root: ParentNode = document
           if (g === 'perfect') flashLater(i * PACING.comboGap + 100, () => flashFight('gold', REDUCED, root));
         });
         if (e.killed && boss) flashLater((e.grades.length - 1) * PACING.comboGap + 250, () => whiteOut(REDUCED, document));
-        if (flat) stageHeroHits(flat, now, e.grades, e.dmgs, e.killed, heroClass(s.hero).strike, REDUCED);
       } else if (e.type === 'counter') {
         if (e.killed && boss) flashLater(330 + 250, () => whiteOut(REDUCED, document));
-        if (flat) stageCounter(flat, now, e.dmg, e.killed, REDUCED);
       } else if (e.type === 'monsterHit') {
         if (e.grade !== 'good') flashLater(PACING.hpBarDelay, () => flashFight(e.grade === 'perfect' ? 'gold' : 'red', REDUCED, root));
-        if (flat) stageMonStrike(flat, now, e.grade, e.dmg, e.lethal, REDUCED);
       } else if (e.type === 'phase2') {
         flashLater(PACING.phase2Fx, () => whiteOut(REDUCED, document));
-        if (flat) stagePhase2(flat, now, REDUCED);
       }
     }
   }
@@ -239,15 +210,11 @@ export function createCombatScreen(deps: CombatDeps, root: ParentNode = document
       offset: deps.offset(),
       hits: deps.hits(),
     });
-    // The 2D stage is drawn only while the 3D arena canvas is not in the slot (WebGL missing or failed).
-    if (stageCtx && bg && stage && !slot.querySelector('canvas.world'))
-      drawStage(stageCtx, bg, s, stage, now, REDUCED, test, now - deps.testStart());
   }
 
   function hide(): void {
     box.hidden = true;
     fightKey = null;
-    stage = null;
     clearFlashes();
     if (hpTimer !== null) clearTimeout(hpTimer);
     hpTimer = null;
@@ -260,7 +227,6 @@ export function createCombatScreen(deps: CombatDeps, root: ParentNode = document
       state = s;
       const f = s.status === 'combat' ? s.combat : null;
       if (!f) return hide();
-      const now = performance.now();
       const key = `${f.col},${f.row},${f.m.name}`;
       const first = key !== fightKey || s.events.some((e) => e.type === 'fightStart');
       box.hidden = false;
@@ -268,16 +234,13 @@ export function createCombatScreen(deps: CombatDeps, root: ParentNode = document
         fightKey = key;
         clearFlashes();
         tab = 'foe';
-        stage = stageReset(f.m.tier, f.m.phase2, now);
-        stageIntro(stage, now, f.m.tier === 5, REDUCED);
         if (f.m.tier === 5 && s.events.some((e) => e.type === 'fightStart')) whiteOut(REDUCED, document);
         lastTestId = -1;
         grade.className = 'grade';
         grade.textContent = '';
-        bg = stageBg(f.m.tier === 5, f.col * 7 + f.row);
         fightEl.classList.toggle('boss', f.m.tier === 5);
         buildBars(s, f);
-      } else onEvents(s, f, s.events, now);
+      } else onEvents(f, s.events);
 
       $('#m-name', root).textContent = f.m.name;
       const timing = timingPercent(s).pct;
